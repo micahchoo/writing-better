@@ -1,0 +1,86 @@
+// What the editor marks, computed from the Coachings and the text: a mark on
+// each open note's Quote, and a badge at the start of each coached paragraph.
+// No import from "obsidian" or CodeMirror, so it runs under a test.
+
+import type { Level } from './cards';
+import { anchor, currentParagraph, noteState } from './store';
+import type { Coaching, NoteState, StoredNote } from './store';
+
+export interface Mark {
+  id: string;
+  from: number;
+  to: number;
+  level: Level;
+  diagnosis: string;
+  move: string;
+  active: boolean;
+}
+
+export interface Badge {
+  /** Offset of the paragraph's first character. */
+  from: number;
+  /** Its open notes; 0 for a paragraph that reads well. */
+  count: number;
+}
+
+export function marksFor(coachings: Coaching[], doc: string, active: string | null): { marks: Mark[]; badges: Badge[] } {
+  const marks: Mark[] = [];
+  const badges: Badge[] = [];
+  for (const c of coachings) {
+    let count = 0;
+    for (const n of c.notes) {
+      const at = anchor(n, doc);
+      if (!at) continue;
+      count++;
+      marks.push({ id: n.id, ...at, level: n.level, diagnosis: n.diagnosis, move: n.move, active: n.id === active });
+    }
+    const home = currentParagraph(doc, c.paragraph);
+    if (home) badges.push({ from: home.from, count });
+  }
+  marks.sort((a, b) => a.from - b.from);
+  badges.sort((a, b) => a.from - b.from);
+  return { marks, badges };
+}
+
+/** The mark after (1) or before (-1) the cursor, wrapping at either end. */
+export function stepTo<T extends { from: number }>(marks: T[], cursor: number, dir: 1 | -1): T | null {
+  if (!marks.length) return null;
+  if (dir === 1) return marks.find((m) => m.from > cursor) ?? marks[0] ?? null;
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const m = marks[i];
+    if (m && m.from < cursor) return m;
+  }
+  return marks.at(-1) ?? null;
+}
+
+const LEVEL_ORDER: Record<Level, number> = { idea: 0, structure: 1, line: 2 };
+
+export interface Group {
+  coaching: Coaching;
+  /** Where its paragraph starts now; null when the paragraph is gone. */
+  from: number | null;
+  notes: { note: StoredNote; state: NoteState }[];
+}
+
+/**
+ * The panel's order: paragraphs as they stand in the text, a vanished one
+ * last. Inside one, open notes by Level (an idea note before a line note:
+ * a line edit assumes the idea is settled), then done notes.
+ */
+export function groupsFor(coachings: Coaching[], doc: string): Group[] {
+  const groups = coachings.map((coaching) => {
+    const notes = coaching.notes.map((note) => ({ note, state: noteState(note, doc), at: anchor(note, doc)?.from ?? Infinity }));
+    notes.sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at);
+    return { coaching, from: currentParagraph(doc, coaching.paragraph)?.from ?? null, notes: notes.map(({ note, state }) => ({ note, state })) };
+  });
+  return groups.sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
+}
+
+/** The Coaching whose paragraph, as it stands now, holds `offset`. */
+export function coachingAt(coachings: Coaching[], doc: string, offset: number): Coaching | null {
+  for (const c of coachings) {
+    const p = currentParagraph(doc, c.paragraph);
+    if (p && offset >= p.from && offset <= p.from + p.text.length) return c;
+  }
+  return null;
+}

@@ -78,4 +78,18 @@ describe('coachParagraph', () => {
     expect(r.notes.map((n) => n.claim)).toEqual(['one', 'two']);
     expect(calls.length).toBe(3);
   });
+  test('it reports each stage before doing it', async () => {
+    const { ports } = fakes(reading([{ severity: 'primary', claim: 'c' }]), [good]);
+    const stages: string[] = [];
+    await coachParagraph(ports, data, input, { onStage: (s) => stages.push(s) });
+    expect(stages).toEqual(['reading', 'finding cards', 'writing note']);
+  });
+  test('a stop requested during a call takes effect before the next one', async () => {
+    const { ports, calls } = fakes(reading([{ severity: 'primary', claim: 'one' }, { severity: 'primary', claim: 'two' }]), [good, good]);
+    const stop = new AbortController();
+    const chat = ports.chat;
+    ports.chat = async (...a) => { const r = await chat(...a); stop.abort(); return r; };
+    await expect(coachParagraph(ports, data, input, { signal: stop.signal })).rejects.toThrow('Stopped');
+    expect(calls.length).toBe(1);
+  });
 });

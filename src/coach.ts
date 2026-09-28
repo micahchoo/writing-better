@@ -56,6 +56,22 @@ export interface Coached {
   dropped: { claim: string; reason: string }[];
 }
 
+export type Stage = 'reading' | 'finding cards' | 'writing note';
+
+export interface RunControl {
+  /** Called before each stage starts. */
+  onStage?: (stage: Stage) => void;
+  /** Checked between calls: a call in flight finishes, the next one never starts. */
+  signal?: AbortSignal;
+}
+
+/** The error a stop raises, so the caller can tell it from a failure. */
+export class Stopped extends Error {
+  constructor() {
+    super('Stopped');
+  }
+}
+
 /** How many Cards the note-writer sees. Three won the note-quality test. */
 export const OFFERED = 3;
 const READ_TOKENS = 1200;
@@ -79,7 +95,13 @@ export async function coachParagraph(
   ports: CoachPorts,
   data: CoachData,
   input: { title: string; before: string; paragraph: string },
+  control: RunControl = {},
 ): Promise<Coached> {
+  const step = (stage: Stage) => {
+    if (control.signal?.aborted) throw new Stopped();
+    control.onStage?.(stage);
+  };
+  step('reading');
   const reading = asReading(await ports.chat(
     [{ role: 'system', content: readSystem(data.families) }, { role: 'user', content: readUser(input.title, input.before, input.paragraph) }],
     readSchema(data.families),
@@ -88,6 +110,7 @@ export async function coachParagraph(
   const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [] };
 
   for (const claim of reading.claims.filter((c) => c.severity === 'primary')) {
+    step('finding cards');
     const vector = await ports.embed(`${QUERY_PREFIX}${input.paragraph} ${claim.claim}`);
     const offered = rankCards(data.space, vector).slice(0, OFFERED);
     const shown = offered.map((id) => data.cards.get(id)).filter((c): c is Card => c !== undefined).map(cardForPrompt);
@@ -96,6 +119,7 @@ export async function coachParagraph(
 
     let reason = '';
     for (let attempt = 0; attempt < 2; attempt++) {
+      step('writing note');
       const raw = await ports.chat(messages, schema, NOTE_TOKENS);
       const draft = asDraft(raw);
       const verdict = gate(draft, input.paragraph);

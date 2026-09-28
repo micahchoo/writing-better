@@ -65,3 +65,36 @@ export async function chatJson(cfg: LlmConfig, messages: Message[], schema: obje
     window.clearTimeout(timer);
   }
 }
+
+/** What the writer is told when a call fails: what went wrong and what to do. */
+export function explainError(message: string, cfg: Pick<LlmConfig, 'baseUrl' | 'model'>): string {
+  if (/ERR_CONNECTION|ECONNREFUSED|ENOTFOUND|ERR_NAME_NOT_RESOLVED|Failed to fetch/i.test(message)) {
+    return `Can’t reach ${cfg.baseUrl}. Is the server running?`;
+  }
+  if (/HTTP 404/.test(message) && /model/i.test(message)) return missingModel(cfg.model);
+  if (/HTTP 40[13]/.test(message)) return 'The server refused the API key. Check it in Writing Better’s settings.';
+  if (/wrong shape|not JSON|no message content|empty reply/.test(message)) {
+    return 'The model’s reply could not be used. Try again; a larger model fails less often.';
+  }
+  return message;
+}
+
+const missingModel = (model: string) => `The server has no model named “${model}”. With Ollama, run: ollama pull ${model}`;
+
+/** Ask the server which models it has, before the writer asks it to coach. */
+export async function checkServer(cfg: LlmConfig): Promise<{ ok: true } | { ok: false; problem: string }> {
+  const url = cfg.baseUrl.replace(/\/+$/, '') + '/models';
+  const headers: Record<string, string> = {};
+  const key = cfg.apiKey?.trim();
+  if (key) headers['Authorization'] = `Bearer ${key}`;
+  try {
+    const res = await cfg.fetcher(url, { method: 'GET', headers, body: '' });
+    if (res.status < 200 || res.status >= 300) return { ok: false, problem: explainError(`HTTP ${res.status}: ${res.text.slice(0, 200)}`, cfg) };
+    const listed = (JSON.parse(res.text) as { data?: { id?: string }[] }).data?.map((m) => m.id) ?? [];
+    // llama.cpp serves the one model it loaded whatever the request names it.
+    const found = listed.length === 1 || listed.includes(cfg.model) || listed.includes(`${cfg.model}:latest`);
+    return found ? { ok: true } : { ok: false, problem: missingModel(cfg.model) };
+  } catch (e) {
+    return { ok: false, problem: explainError(e instanceof Error ? e.message : String(e), cfg) };
+  }
+}

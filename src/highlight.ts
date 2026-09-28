@@ -1,35 +1,112 @@
-// Marks each stored note's Quote in the editor. The notes are read from the
-// plugin by file path; `workspace.updateOptions()` rebuilds every editor's
-// marks when the store changes, and a doc change rebuilds this editor's.
+// The editor side: a mark on each open note's Quote, coloured by Level, a
+// badge on each coached paragraph's first line, and a hover card with the
+// Diagnosis and the Move. What is marked is `marks.ts#marksFor`.
+//
+// The marks rebuild on a doc change or on `refresh()`, never otherwise. Until
+// 0.1.0 the store change went through `workspace.updateOptions()`, which does
+// not rebuild a ViewPlugin that already exists: the marks of a new coaching
+// appeared only after some later transaction, such as a click. `refresh()`
+// dispatches an effect to every live editor instead.
 
 import { editorInfoField } from 'obsidian';
-import { Decoration, ViewPlugin } from '@codemirror/view';
-import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
-import { anchor } from './store';
-import type { StoredNote } from './store';
+import { StateEffect } from '@codemirror/state';
+import type { Extension, Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, hoverTooltip } from '@codemirror/view';
+import type { DecorationSet, ViewUpdate } from '@codemirror/view';
+import { marksFor } from './marks';
+import type { Mark } from './marks';
+import type { Coaching } from './store';
 
-export function highlightExtension(notesOf: (path: string) => StoredNote[]) {
-  const build = (view: EditorView): DecorationSet => {
-    const file = view.state.field(editorInfoField).file;
-    const notes = file ? notesOf(file.path) : [];
-    if (!notes.length) return Decoration.none;
-    const doc = view.state.doc.toString();
-    const marks = notes.flatMap((n) => {
-      const at = anchor(n, doc);
-      return at ? [Decoration.mark({ class: 'wb-quote', attributes: { 'data-wb-note': n.id, title: n.diagnosis } }).range(at.from, at.to)] : [];
-    });
-    return Decoration.set(marks, true);
-  };
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.decorations = build(view);
+export interface HighlightHost {
+  coachingsOf(path: string): Coaching[];
+  /** The note selected in the panel, if any. */
+  active(): string | null;
+  /** A click on a marked Quote. */
+  pick(path: string, id: string): void;
+  /** The cursor moved in this file. */
+  cursor(path: string, offset: number): void;
+}
+
+const refreshEffect = StateEffect.define<null>();
+
+export function highlightExtension(host: HighlightHost): { extension: Extension; refresh: () => void } {
+  const live = new Set<EditorView>();
+  const pathOf = (view: EditorView) => view.state.field(editorInfoField, false)?.file?.path ?? null;
+
+  class Marks {
+    decorations: DecorationSet = Decoration.none;
+    marks: Mark[] = [];
+    constructor(readonly view: EditorView) {
+      live.add(view);
+      this.build();
+    }
+    build() {
+      const path = pathOf(this.view);
+      const coachings = path ? host.coachingsOf(path) : [];
+      if (!coachings.length) {
+        this.marks = [];
+        this.decorations = Decoration.none;
+        return;
       }
-      update(u: ViewUpdate) {
-        if (u.docChanged) this.decorations = build(u.view);
+      const doc = this.view.state.doc;
+      const { marks, badges } = marksFor(coachings, doc.toString(), host.active());
+      this.marks = marks;
+      const ranges: Range<Decoration>[] = marks.map((m) => Decoration.mark({
+        class: `wb-quote is-${m.level}${m.active ? ' is-active' : ''}`,
+        attributes: { 'data-wb-note': m.id },
+      }).range(m.from, m.to));
+      for (const b of badges) {
+        const line = doc.lineAt(b.from);
+        ranges.push(Decoration.line({
+          class: b.count ? 'wb-coached' : 'wb-coached is-quiet',
+          attributes: { 'data-wb-count': b.count ? String(b.count) : '✓' },
+        }).range(line.from));
       }
+      this.decorations = Decoration.set(ranges, true);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.transactions.some((t) => t.effects.some((e) => e.is(refreshEffect)))) this.build();
+      const path = pathOf(u.view);
+      if (u.selectionSet && path) host.cursor(path, u.state.selection.main.head);
+    }
+    destroy() {
+      live.delete(this.view);
+    }
+  }
+
+  const plugin = ViewPlugin.fromClass(Marks, {
+    decorations: (v) => v.decorations,
+    eventHandlers: {
+      click(e) {
+        const el = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('.wb-quote') : null;
+        const id = el?.dataset.wbNote;
+        const path = pathOf(this.view);
+        if (id && path) host.pick(path, id);
+        return false;
+      },
     },
-    { decorations: (v) => v.decorations },
-  );
+  });
+
+  const hover = hoverTooltip((view, pos) => {
+    const m = view.plugin(plugin)?.marks.find((x) => x.from <= pos && pos <= x.to);
+    if (!m) return null;
+    return {
+      pos: m.from,
+      end: m.to,
+      above: true,
+      create: () => {
+        const dom = createDiv({ cls: 'wb-hover' });
+        dom.createDiv({ cls: 'wb-hover-diagnosis', text: m.diagnosis });
+        dom.createDiv({ cls: 'wb-hover-move', text: m.move });
+        return { dom };
+      },
+    };
+  }, { hoverTime: 250 });
+
+  return {
+    extension: [plugin, hover],
+    refresh: () => {
+      for (const view of live) view.dispatch({ effects: refreshEffect.of(null) });
+    },
+  };
 }
