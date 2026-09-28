@@ -1,0 +1,82 @@
+[
+ {
+  "id": "purpose",
+  "level": "idea",
+  "text": "The block's job in the piece is unclear, or it tries to do two jobs."
+ },
+ {
+  "id": "support",
+  "level": "idea",
+  "text": "A claim stands without the case, reason or evidence that would earn it, or ignores the obvious objection."
+ },
+ {
+  "id": "specificity",
+  "level": "idea",
+  "text": "A general word stands where a particular thing would let the reader see."
+ },
+ {
+  "id": "presence",
+  "level": "idea",
+  "text": "The person living the moment is missing from it: no action, thought or sensation of theirs."
+ },
+ {
+  "id": "stakes",
+  "level": "idea",
+  "text": "Someone wants something, but the text does not show what failing would cost; or a true event is told with no sign of what it risked or changed for the teller."
+ },
+ {
+  "id": "order",
+  "level": "structure",
+  "text": "Information arrives in the wrong order: outcome before attempt, answer before question, key fact buried."
+ },
+ {
+  "id": "mode",
+  "level": "structure",
+  "text": "A scene where summary would do, or a summary where the moment needs a scene; the passage reports what it could let the reader watch."
+ },
+ {
+  "id": "orientation",
+  "level": "structure",
+  "text": "The reader loses where, when or who: an unmarked shift, an unclear referent, one person under two names, or two sentences that do not connect."
+ },
+ {
+  "id": "redundancy",
+  "level": "structure",
+  "text": "The text does one thing twice: a feeling named and shown, a close that restates the opening, a word echoed."
+ },
+ {
+  "id": "dialogue",
+  "level": "line",
+  "text": "Speech does the author's work: it explains, tells the listener what they know, or sounds like every other speaker."
+ },
+ {
+  "id": "rhythm",
+  "level": "line",
+  "text": "Sentence length, shape or sound works against the meaning, or the stress falls on a weak word."
+ },
+ {
+  "id": "economy",
+  "level": "line",
+  "text": "Words that carry nothing: a verb propped by modifiers, stacked hedges, a filter verb, an action hidden in a noun."
+ },
+ {
+  "id": "voice",
+  "level": "line",
+  "text": "The telling voice slips: point of view, narrative distance, tense or tone shifts without a reason the reader can feel."
+ },
+ {
+  "id": "character",
+  "level": "idea",
+  "text": "A person on the page does not convince: a trait is labelled instead of shown, a change has no cause, a motive is missing, or they act out of character."
+ },
+ {
+  "id": "clarity",
+  "level": "line",
+  "text": "A sentence can be misread: words in the wrong order, a modifier on the wrong subject, a comma that changes the meaning, clauses stacked until the reader is lost."
+ },
+ {
+  "id": "lineation",
+  "level": "line",
+  "text": "In a poem, a line break, stanza break or white space works against the sense: a line ends on a light word, or a break does no work."
+ }
+]

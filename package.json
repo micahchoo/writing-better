@@ -1,0 +1,30 @@
+{
+  "name": "writing-better",
+  "version": "0.1.0",
+  "description": "Obsidian plugin: an editor's notes on a paragraph. Reads it, looks up the craft card that fits, and says what to try.",
+  "license": "MIT",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "bun test",
+    "lint": "eslint src --max-warnings 0",
+    "bake": "node scripts/bake.mjs",
+    "release:verify": "npm run lint && npm test && npm run build"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.0"
+  },
+  "devDependencies": {
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.38.6",
+    "@types/node": "^20.19.43",
+    "bun-types": "^1.4.2",
+    "esbuild": "^0.25.12",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.4.2",
+    "obsidian": "^1.13.1",
+    "typescript": "^5.9.3"
+  }
+}

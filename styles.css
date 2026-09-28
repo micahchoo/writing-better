@@ -1,0 +1,14 @@
+.wb-panel { padding: var(--size-4-2); }
+.wb-bar { display: flex; gap: var(--size-4-2); flex-wrap: wrap; margin-bottom: var(--size-4-2); }
+.wb-status { color: var(--text-muted); font-size: var(--font-ui-small); margin-bottom: var(--size-4-2); }
+.wb-empty { color: var(--text-faint); font-size: var(--font-ui-small); }
+.wb-note { border-left: 2px solid var(--interactive-accent); padding: var(--size-4-1) var(--size-4-2); margin-bottom: var(--size-4-3); }
+.wb-note.is-stale { opacity: 0.55; border-left-color: var(--text-faint); }
+.wb-note-head { display: flex; align-items: flex-start; gap: var(--size-4-1); }
+.wb-note-quote { flex: 1; font-style: italic; color: var(--text-normal); cursor: pointer; }
+.wb-note.is-stale .wb-note-quote { cursor: default; }
+.wb-dismiss { flex: none; }
+.wb-note-diagnosis { margin-top: var(--size-4-1); }
+.wb-note-move { margin-top: var(--size-4-1); font-weight: var(--font-semibold); }
+.wb-note-check, .wb-note-foot { margin-top: var(--size-4-1); color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.wb-quote { background-color: rgba(var(--color-yellow-rgb), 0.2); border-bottom: 1px dotted var(--color-yellow); }

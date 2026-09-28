@@ -1,0 +1,3830 @@
+[
+ {
+  "id": "character.appearance-vs-action",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character is presented in one consistent note: what they look like, say and do all agree.",
+  "not_this": "Consistency is the point, or the contrast would make the character incoherent.",
+  "diagnosis": "At “{quote}”, everything about this person points one way, so there is nothing to wonder about.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Give them one behaviour that clashes with their appearance, or with what they say about themselves."
+   }
+  ],
+  "check": "The contrast makes the reader want to know more.",
+  "symptoms": "This person is all one note; nothing about them surprises. Looks, words and actions all agree, so there's nothing to wonder about."
+ },
+ {
+  "id": "character.cartoon",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction"
+  ],
+  "trigger": "A character is so extreme in one trait that they read as a caricature.",
+  "not_this": "Comedy or satire that wants the caricature.",
+  "diagnosis": "“{quote}” pushes the trait so far that the person becomes a cartoon.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Give them one human detail that complicates the trait."
+   }
+  ],
+  "check": "",
+  "symptoms": "The character is a caricature. One trait is pushed so far they stop being a person."
+ },
+ {
+  "id": "character.change-without-cause",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character changes, resolves, or does something extreme or physically unusual with nothing earlier that prepares it.",
+  "not_this": "A surprise the text has quietly prepared, so it is surprising but consistent.",
+  "diagnosis": "“{quote}” arrives out of nowhere, so the reader does not believe it.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Plant the capacity earlier: a smaller version of the act, or a hint of the change."
+   }
+  ],
+  "check": "Looking back, the reader can see it coming.",
+  "symptoms": "They suddenly change and nothing prepared me for it. The big turn comes out of nowhere."
+ },
+ {
+  "id": "character.decision-unexplained",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character makes a pivotal decision or a convenient action, and the reader cannot see the motive at that moment.",
+  "not_this": "The motive is withheld on purpose and revealed later.",
+  "diagnosis": "At “{quote}”, the character acts, and the reader cannot see why.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Show the reasoning: a sentence of summary or thought before or after the decision."
+   },
+   {
+    "kind": "add",
+    "text": "Plant the motive earlier, or give it in a single line of their dialogue."
+   }
+  ],
+  "check": "The reader could explain the choice.",
+  "symptoms": "I can't see why they choose this. A key choice happens with no visible reason."
+ },
+ {
+  "id": "character.description-all-at-once",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A person or place is described in one full block the moment they appear.",
+  "not_this": "A single terse first image, with the rest held back.",
+  "diagnosis": "“{quote}” delivers the whole description at once, and the story stops for it.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep one terse first image and drop the other details into later action."
+   }
+  ],
+  "check": "The first description is a sentence, not a paragraph.",
+  "symptoms": "The story stops for a full inventory of how someone looks. Too much description arrives the moment they appear."
+ },
+ {
+  "id": "character.emotion-named",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A character's or narrator's emotion is named ('she was terrified') and nothing in the block lets the reader feel it.",
+  "not_this": "A named feeling followed by the evidence that makes it felt, or a flat statement chosen for understatement. Memoir or essay reflection, where the writer's interpretation is what the reader came for.",
+  "diagnosis": "“{quote}” names the feeling, so the reader is told it instead of feeling it.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Replace the emotion word with a small action, gesture or stray thought that shows it."
+   },
+   {
+    "kind": "add",
+    "text": "Or keep the word and follow it with the concrete detail that makes it true."
+   }
+  ],
+  "check": "The reader feels it before any word names it.",
+  "symptoms": "The feeling is named but I don't feel it. Words like sad or scared stand in for anything I could feel."
+ },
+ {
+  "id": "character.first-appearance-flat",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "scene",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "An important person enters the scene for the first time, and nothing in their entrance shows the trait that will define them.",
+  "not_this": "The story's thrust is the gradual unveiling of who they are.",
+  "diagnosis": "This person enters at “{quote}” without the trait that will matter about them.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Show the defining trait in their first action or line."
+   },
+   {
+    "kind": "add",
+    "text": "If they will hold power, hint at a weakness first; if they will be hurt, show their strength."
+   }
+  ],
+  "check": "After their first paragraph, the reader has a sense of them.",
+  "symptoms": "An important person walks in and I learn nothing about them. Their entrance is forgettable."
+ },
+ {
+  "id": "character.generic-description",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A person is described by a generic or cliché catalogue (eye colour, hair, build, 'broad shoulders') that would fit many people.",
+  "not_this": "A minor figure the reader should not notice.",
+  "diagnosis": "“{quote}” could describe many people, so this one does not come alive.",
+  "moves": [
+   {
+    "kind": "specify",
+    "text": "Replace the catalogue with one particular detail: a habit, a gesture, how they use their eyes or hands."
+   },
+   {
+    "kind": "specify",
+    "text": "Give them one item or posture that says something about who they are."
+   }
+  ],
+  "check": "A reader could pick this person out of a group of ten.",
+  "symptoms": "The description could fit almost anyone. Stock looks: eyes, hair, build; nothing particular to them."
+ },
+ {
+  "id": "character.motive-spelled-out",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character's hidden motive or feeling is stated outright where the scene could let it come through.",
+  "not_this": "The reader would otherwise misread the scene.",
+  "diagnosis": "“{quote}” spells out a motive the scene could let the reader discover.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the statement and let the motive show in what they do or avoid saying."
+   }
+  ],
+  "check": "",
+  "symptoms": "The narration explains the hidden motive, so the scene has no subtext left. What should be unspoken is written out."
+ },
+ {
+  "id": "character.one-channel",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A person is revealed through one channel only, such as dialogue with no action or thought, across a scene.",
+  "not_this": "A deliberately dialogue-only or action-only scene.",
+  "diagnosis": "At “{quote}”, we meet this person through one channel only.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add a second channel alongside: a gesture during the line, or the thought behind it."
+   }
+  ],
+  "check": "",
+  "symptoms": "I only get them through speech, never a gesture or a thought. They exist on one level only."
+ },
+ {
+  "id": "character.out-of-character",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character says or does something beyond their age, experience or established nature, with no motive planted.",
+  "not_this": "The break in character is the point, and the text notices it.",
+  "diagnosis": "“{quote}” does not fit what we know of this person.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Make the act fit who they are, or plant a motive for it in an earlier scene."
+   }
+  ],
+  "check": "",
+  "symptoms": "They'd never say or do that. The behaviour doesn't fit their age or who they've been."
+ },
+ {
+  "id": "character.trait-told",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The narration states a person's trait, attitude or background outright ('she was generous', 'he came from money'), or stops the story to characterize.",
+  "not_this": "A strong narrating voice that interprets people on purpose, after the reader has seen them act. Memoir or essay reflection, where the writer's interpretation is what the reader came for.",
+  "diagnosis": "“{quote}” tells the reader who this person is instead of letting them see it.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Replace the stated trait with one visible action that proves it."
+   },
+   {
+    "kind": "recast",
+    "text": "Let something they keep, say or habitually do carry the trait instead."
+   }
+  ],
+  "check": "Cover the label. Can the reader still name the trait?",
+  "symptoms": "I'm told what this person is like instead of seeing it. The narration lists their qualities before they do anything."
+ },
+ {
+  "id": "clarity.comma-changes-meaning",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A missing or misplaced comma lets the sentence mean something other than intended.",
+  "not_this": "",
+  "diagnosis": "The punctuation in “{quote}” lets it mean something you did not intend.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Place the comma so the sentence commits to one meaning."
+   }
+  ],
+  "check": "",
+  "symptoms": "The punctuation makes the sentence mean something else. I can read it two ways because of a comma."
+ },
+ {
+  "id": "clarity.dangling-modifier",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "An opening phrase modifies the wrong subject ('Leaving the house, the oak towered').",
+  "not_this": "",
+  "diagnosis": "In “{quote}”, the opening phrase attaches to the wrong subject.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Make the one who acts the subject of the sentence."
+   }
+  ],
+  "check": "",
+  "symptoms": "The opening phrase attaches to the wrong thing, which is accidentally funny. It sounds like the wrong subject is doing the action."
+ },
+ {
+  "id": "clarity.long-sentence-lost",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A long sentence piles clause on clause so the reader loses the subject or must start over.",
+  "not_this": "A long sentence whose syntax stays clear, building to its last clause.",
+  "diagnosis": "“{quote}” stacks clauses until the reader loses the thread.",
+  "moves": [
+   {
+    "kind": "split-merge",
+    "text": "Split it where the main idea changes, or cut the embedded clauses."
+   }
+  ],
+  "check": "The sentence reads right the first time.",
+  "symptoms": "I lost track of what the sentence was about. Clause after clause until I had to start again."
+ },
+ {
+  "id": "clarity.misread-order",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The word order leads the reader to a wrong first reading that a later word corrects, or parts of the sentence sit out of place.",
+  "not_this": "",
+  "diagnosis": "“{quote}” invites a wrong first reading that the reader must correct.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Move the phrase next to what it belongs to, so the first reading is the right one."
+   }
+  ],
+  "check": "",
+  "symptoms": "I read the sentence the wrong way first and had to go back. The word order sends me down the wrong path."
+ },
+ {
+  "id": "clarity.subject-verb-gap",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "More than about twelve words stand between a main clause's subject and its verb.",
+  "not_this": "A short appositive, or a suspended sentence built for effect.",
+  "diagnosis": "In “{quote}”, many words stand between the subject and its verb, so the reader waits.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the interrupting words after the verb, or into a sentence of their own."
+   }
+  ],
+  "check": "The verb arrives within a few words of its subject.",
+  "symptoms": "I wait too long to find out what the subject did. The verb shows up far after its subject."
+ },
+ {
+  "id": "clarity.usage-slip",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "An ungrammatical, overcorrected or misused word sticks out on the page, outside any consistent dialect voice.",
+  "not_this": "A conscious, consistent dialect voice, or a rule broken knowingly for effect.",
+  "diagnosis": "“{quote}” uses a word or form that reads as an error.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Correct it, or make the break consistent enough to read as a choice."
+   }
+  ],
+  "check": "",
+  "symptoms": "A word is used wrongly and it jars. Grammar mistakes make me trust the writer less."
+ },
+ {
+  "id": "clarity.works-only-aloud",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A half-finished sentence or loose usage would pass in speech, but on the page it fails without a voice to help it.",
+  "not_this": "Dialogue, or a deliberate fragment.",
+  "diagnosis": "“{quote}” depends on a speaking voice to be understood.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Finish the sentence so the words alone carry the meaning."
+   }
+  ],
+  "check": "",
+  "symptoms": "It reads like speech transcribed; sentences trail off. Without a voice to carry it, the meaning falls apart."
+ },
+ {
+  "id": "dialogue.as-you-know",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A speaker tells the listener something both characters already know, for the reader's benefit.",
+  "not_this": "An accusation or reminder, where saying the known thing is itself the act.",
+  "diagnosis": "In “{quote}”, the speaker tells the listener what the listener already knows.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut that part, and keep what only this speaker would say."
+   },
+   {
+    "kind": "move",
+    "text": "Move the fact into narration, and let the dialogue do something else."
+   }
+  ],
+  "check": "Every line of the exchange is news to the one who hears it.",
+  "symptoms": "The characters tell each other things they both already know. The talk is really aimed at me."
+ },
+ {
+  "id": "dialogue.dialect-stereotype",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "Dialect is rendered through phonetic spelling or stereotyped features.",
+  "not_this": "Nonfiction that quotes a person exactly as they spoke.",
+  "diagnosis": "“{quote}” renders speech through spelling, which can flatten the person into a type.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Carry the dialect through word choice, rhythm and content, not respelling."
+   }
+  ],
+  "check": "",
+  "symptoms": "The accent spelled out makes them a caricature. Phonetic spelling that's hard to read and feels mocking."
+ },
+ {
+  "id": "dialogue.exposition-dump",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Dialogue exists mainly to deliver background or biography, and the scene has no reason for the character to say it now.",
+  "not_this": "The telling itself is a dramatic act, with a reason in the scene.",
+  "diagnosis": "“{quote}” is background delivered as speech, with no reason in the scene to say it now.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the background into narration, and keep dialogue for what it does best."
+   },
+   {
+    "kind": "add",
+    "text": "Or give the character a reason to tell it now, and cut it to what they would say."
+   }
+  ],
+  "check": "",
+  "symptoms": "A character recites background no one would say out loud right now. Speech used to deliver a history lesson."
+ },
+ {
+  "id": "dialogue.fancy-tags",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Dialogue tags use showy verbs ('hissed', 'muttered', 'exclaimed'), adverbs ('she said angrily'), or verbs that are not speech ('she smiled').",
+  "not_this": "One precise tag where the manner cannot be heard in the words.",
+  "diagnosis": "The tag in “{quote}” tells the reader how the line sounds, instead of the line itself.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Use plain 'said', and let the words or an action carry the manner."
+   }
+  ],
+  "check": "The line sounds right with only 'said'.",
+  "symptoms": "The words around the quotes are doing the acting. Too many dramatic speech verbs and adverbs."
+ },
+ {
+  "id": "dialogue.idle-line",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A line or exchange of dialogue advances nothing: no tension, no character, no information, only filler or pleasantries.",
+  "not_this": "A deliberate verbal tic that characterizes the speaker.",
+  "diagnosis": "“{quote}” fills space; it does not change the scene or reveal the speaker.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the line, or the filler words in it."
+   },
+   {
+    "kind": "procedure",
+    "text": "Ask what the speaker wants with these words; rewrite the line toward that aim."
+   }
+  ],
+  "check": "Every remaining line does a job.",
+  "symptoms": "These lines could be cut and nothing would change. Pleasantries and filler that go nowhere."
+ },
+ {
+  "id": "dialogue.mouthpiece",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A character states the theme or moral of the piece directly.",
+  "not_this": "The character is a preacher, and the story treats the speech as character.",
+  "diagnosis": "In “{quote}”, the character speaks the author's meaning.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the line, and let the theme emerge from what happens."
+   }
+  ],
+  "check": "The character no longer explains the theme.",
+  "symptoms": "A character announces the moral. Someone speaks the author's message for them."
+ },
+ {
+  "id": "dialogue.no-friction",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "An exchange between characters is agreeable and flat; no one wants something the other resists.",
+  "not_this": "A calm exchange that sets up a later clash.",
+  "diagnosis": "The exchange around “{quote}” is agreeable, so it carries no tension.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Give the speakers different aims, and let one resist the other's demand."
+   }
+  ],
+  "check": "Each speaker wants something the other does not give.",
+  "symptoms": "They agree about everything, so the talk is flat. No one pushes back."
+ },
+ {
+  "id": "dialogue.outside-idiom",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character uses words, clichés, jargon or aphorisms their background would not give them.",
+  "not_this": "The mismatch is deliberate and the text registers it.",
+  "diagnosis": "“{quote}” does not sound like something this person would say.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Recast the line in the words this person would actually use."
+   }
+  ],
+  "check": "",
+  "symptoms": "That's not how this person would talk. Their words belong to someone else."
+ },
+ {
+  "id": "dialogue.quote-block",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "creative-nonfiction",
+   "essay",
+   "memoir"
+  ],
+  "trigger": "A quotation in nonfiction runs more than three sentences, or quotes are dropped in without the person who speaks them.",
+  "not_this": "",
+  "diagnosis": "“{quote}” is a long quote with no person visible around it.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep only the words that reveal the speaker or define the subject; paraphrase the rest."
+   },
+   {
+    "kind": "add",
+    "text": "Break the quote with a small physical detail of the speaker."
+   }
+  ],
+  "check": "",
+  "symptoms": "A long quote with no sense of the person saying it. The piece hands itself over to a quotation."
+ },
+ {
+  "id": "dialogue.same-voice",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "Two or more speakers in the exchange use the same vocabulary, rhythm and register, so they could swap lines.",
+  "not_this": "Speakers of one shared background, where sameness is accurate.",
+  "diagnosis": "“{quote}” could be said by any speaker in this scene.",
+  "moves": [
+   {
+    "kind": "specify",
+    "text": "Give each speaker a marker: a word choice, a rhythm, a way of asking or refusing."
+   }
+  ],
+  "check": "Without tags, a reader could tell who speaks.",
+  "symptoms": "Everyone talks the same way. I couldn't tell the speakers apart without the names."
+ },
+ {
+  "id": "dialogue.speechifying",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A character speaks at length, often in abstractions, in one unbroken speech.",
+  "not_this": "A set-piece speech the scene exists for.",
+  "diagnosis": "“{quote}” is part of a speech that runs on without interruption.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the speech by half, keeping its sharpest lines."
+   },
+   {
+    "kind": "add",
+    "text": "Break it with a gesture, an interruption or a reaction."
+   }
+  ],
+  "check": "",
+  "symptoms": "One character makes a long speech full of big words. A sermon instead of a conversation."
+ },
+ {
+  "id": "dialogue.stilted",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Speech sounds written: complete grammatical sentences, formal phrasing, or lines no one would say aloud.",
+  "not_this": "A character whose formality is part of who they are.",
+  "diagnosis": "“{quote}” sounds written rather than spoken.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Read the exchange aloud. Recast any line where you stumble or would not believe a stranger."
+   },
+   {
+    "kind": "recast",
+    "text": "Break the complete sentence into how people talk: fragments, interruptions, a word left out."
+   }
+  ],
+  "check": "It sounds like speech, but leaner than real talk.",
+  "symptoms": "Nobody talks like that. The lines sound written, too formal for speech."
+ },
+ {
+  "id": "dialogue.too-direct",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "Characters answer each other directly and say exactly what they mean, question after answer.",
+  "not_this": "A moment of candour that the scene has built toward.",
+  "diagnosis": "In “{quote}”, the character says exactly what they mean, so there is nothing beneath the line.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Let the answer come obliquely: a deflection, a question back, a change of subject."
+   }
+  ],
+  "check": "The reader hears what is meant, not only what is said.",
+  "symptoms": "They say exactly what they feel; there's nothing underneath. It's all on the surface, like a therapy session."
+ },
+ {
+  "id": "dialogue.voices-in-void",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A long stretch of dialogue has no setting, action or bodies: only voices.",
+  "not_this": "A deliberately bare exchange that is short.",
+  "diagnosis": "Around “{quote}”, only voices remain; the reader cannot see the scene.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Weave in one physical action or detail of place every few lines."
+   }
+  ],
+  "check": "",
+  "symptoms": "Just voices; no room, no bodies, no movement. I can't picture where this is happening."
+ },
+ {
+  "id": "economy.cut-to-half",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence or paragraph runs long for a single claim or moment.",
+  "not_this": "The length is the experience: the extra words make the moment possible.",
+  "diagnosis": "“{quote}” spends many words on one thing.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Cut it to half its words, keeping it clear and vivid. If you cannot, it may hold two ideas."
+   }
+  ],
+  "check": "Nothing specific was replaced by a generality.",
+  "symptoms": "Far too many words for one point. It could say this in half the length."
+ },
+ {
+  "id": "economy.empty-structure",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence opens with an empty structure: 'there is', 'it was', 'began to', or pads with 'is an interesting one'.",
+  "not_this": "'There is' introducing something the sentence is about, at the start of a scene.",
+  "diagnosis": "“{quote}” spends its opening words on an empty structure.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Start with the thing that acts, and give it an active verb."
+   }
+  ],
+  "check": "",
+  "symptoms": "Sentences open with 'there was' and 'it was'. Empty openings push the real subject back."
+ },
+ {
+  "id": "economy.filter-verb",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir"
+  ],
+  "trigger": "The narration routes a perception through a verb such as saw, heard, noticed or felt, where the perception alone would do.",
+  "not_this": "Noticing is itself the event.",
+  "diagnosis": "“{quote}” shows the act of noticing, not the thing noticed.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the filter verb and give the perception directly."
+   }
+  ],
+  "check": "",
+  "symptoms": "Everything comes through 'she saw', 'she heard'. I watch the character perceive instead of perceiving with them."
+ },
+ {
+  "id": "economy.hidden-verb",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "A sentence turns its main action into a noun ('made a decision', 'the implementation of') and leans on a weak verb.",
+  "not_this": "A nominalization that refers back to the previous sentence ('This decision'), or names a concept the piece keeps discussing.",
+  "diagnosis": "In “{quote}”, the action hides in a noun and the verb does little.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Make the action the verb: 'decided', not 'made a decision'."
+   },
+   {
+    "kind": "recast",
+    "text": "Make the person who acts the subject, not an abstraction."
+   }
+  ],
+  "check": "The sentence's subject now does something.",
+  "symptoms": "The actions are turned into nouns, so it reads like a memo. Nobody does anything; things are 'made' and 'conducted'."
+ },
+ {
+  "id": "economy.intensifier",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "'Very', 'quite', 'really', 'extremely' or similar props up a word.",
+  "not_this": "Speech, where the intensifier characterizes the speaker.",
+  "diagnosis": "“{quote}” leans on an intensifier, which weakens the word it props.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the intensifier, or replace both words with one exact word for the degree."
+   }
+  ],
+  "check": "",
+  "symptoms": "Too many 'very's and 'really's. The emphasis words make it weaker."
+ },
+ {
+  "id": "economy.not-un",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence asserts through a double negative: 'not un-', 'not without', 'not in-'.",
+  "not_this": "The hedge is exactly the meaning intended.",
+  "diagnosis": "“{quote}” asserts by denying a negative, which blurs how strong the claim is.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Try the plain positive."
+   }
+  ],
+  "check": "",
+  "symptoms": "Double negatives blur what the writer thinks. 'Not unlike', 'not without': say it straight."
+ },
+ {
+  "id": "economy.one-idea-chain",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "Four or more short sentences in a row each add one small fact to a single idea, often repeating the same subject.",
+  "not_this": "The short steps are the rhythm the passage wants.",
+  "diagnosis": "From “{quote}”, one idea is spread across a chain of short sentences.",
+  "moves": [
+   {
+    "kind": "split-merge",
+    "text": "Join the chain into one or two sentences around its main action."
+   }
+  ],
+  "check": "",
+  "symptoms": "A string of short sentences all about the same thing. One idea chopped into many tiny sentences."
+ },
+ {
+  "id": "economy.passive-hides-doer",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A passive construction hides who acted ('mistakes were made', 'can be seen'), or filters an action through a third party.",
+  "not_this": "The doer is unknown or unimportant, or the passive keeps the topic in subject position.",
+  "diagnosis": "In “{quote}”, the passive hides who did it.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Name the doer and make them the subject."
+   }
+  ],
+  "check": "The reader knows who acted.",
+  "symptoms": "I can't tell who did it. The phrasing hides who is responsible."
+ },
+ {
+  "id": "economy.redundant-modifier",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "An adverb repeats what its verb already says, an adjective repeats its noun, or two modifiers prop one word.",
+  "not_this": "Each modifier adds a distinct meaning or a precise image or sound the head word lacks.",
+  "diagnosis": "In “{quote}”, the modifier repeats what the word it modifies already says.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the modifier and let the verb or noun work alone."
+   },
+   {
+    "kind": "recast",
+    "text": "Or replace verb and modifier with one stronger verb. Keep the original if the meaning changes."
+   }
+  ],
+  "check": "Each remaining modifier would mislead the reader if cut.",
+  "symptoms": "The describing words repeat what's already said. Adverbs and adjectives that add nothing."
+ },
+ {
+  "id": "economy.spelled-out-connection",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence explains the link between two events or ideas, or what a detail means, where the reader would make the link.",
+  "not_this": "The link is not obvious and the reader would miss it.",
+  "diagnosis": "“{quote}” explains a connection the reader would make alone.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the explanation and let the two things sit side by side."
+   }
+  ],
+  "check": "The reader still gets it.",
+  "symptoms": "It explains the meaning I'd already got. The narrator spells out the link I'd have made myself."
+ },
+ {
+  "id": "economy.stand-in-word",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A word stands in for what the writer did not pin down: 'somehow' for a cause, 'suddenly' for an event, 'I remember' to announce a memory.",
+  "not_this": "The cause is genuinely unknown to the narrator, and the text says so.",
+  "diagnosis": "“{quote}” uses a stand-in word where the actual cause or event belongs.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Replace 'somehow' with the actual cause, or cut 'suddenly' and let the event land."
+   }
+  ],
+  "check": "",
+  "symptoms": "'Somehow' and 'suddenly' cover for what actually happened. A vague word where the cause should be."
+ },
+ {
+  "id": "economy.throat-clearing",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence opens with a frame that carries nothing: 'It is important to note that', 'It goes without saying', 'In my opinion, I think'.",
+  "not_this": "A frame that marks the claim as yours where others disagree.",
+  "diagnosis": "“{quote}” clears its throat before the claim begins.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Start the sentence at the claim."
+   }
+  ],
+  "check": "",
+  "symptoms": "Sentences start with filler before they get to the point. Warm-up phrases that say nothing."
+ },
+ {
+  "id": "economy.tic-word",
+  "level": "line",
+  "type": "fault",
+  "scope": "draft",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Code reports a word, such as just, really or actually, far more often in this draft than in typical prose, and this block has one.",
+  "not_this": "Dialogue, where the word characterizes the speaker.",
+  "diagnosis": "“{quote}” uses a word this draft leans on {count} times.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Search the draft for it and keep only the uses you would say aloud."
+   }
+  ],
+  "check": "",
+  "symptoms": "The same little word keeps showing up. A verbal habit repeated all through the draft."
+ },
+ {
+  "id": "economy.weak-verb",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The main verb is a form of 'to be', a generic motion verb, or a progressive or perfect tense where a simple, precise verb would carry the action.",
+  "not_this": "Exposition, where a linking verb states what something is.",
+  "diagnosis": "In “{quote}”, a weak verb carries the sentence, so the action goes limp.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Replace it with a precise, active verb in simple past or present."
+   }
+  ],
+  "check": "The verb alone shows what happened.",
+  "symptoms": "The verbs are limp: lots of 'was' and 'went'. Nothing moves with any force."
+ },
+ {
+  "id": "lineation.break-splits-phrase",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "A line ends one word before its phrase does, and the next line's first word completes it ('night / gowns').",
+  "not_this": "An enjambment that makes a double reading or a deliberate stumble.",
+  "diagnosis": "The break before “{quote}” splits a phrase the voice reads as one unit.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the break after this word. Keep it if the split makes a second meaning."
+   }
+  ],
+  "check": "Read aloud, your voice pauses where the line ends.",
+  "symptoms": "The line break cuts a phrase in two and I misread it. A break comes one word too early."
+ },
+ {
+  "id": "lineation.breaks-follow-syntax",
+  "level": "line",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "In free verse, four or more breaks in a row fall at phrase or clause boundaries, and none breaks against the grammar.",
+  "not_this": "The calm of the parsing line is what the poem needs.",
+  "diagnosis": "Every line here, up to “{quote}”, breaks where the grammar pauses.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Try one break inside a phrase, on the word you most want stressed."
+   }
+  ],
+  "check": "",
+  "symptoms": "Every break falls exactly where the grammar pauses. The lines are tidy, with no tension against the sentence."
+ },
+ {
+  "id": "lineation.chopped-prose",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "The poem's lines, joined, read as ordinary prose, and the breaks fall in no pattern of phrase, sound or stress.",
+  "not_this": "A prose poem.",
+  "diagnosis": "The breaks around “{quote}” do not change how the words sound or what they stress.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Read it aloud, pausing briefly at every line end. Mark each pause that sounds wrong."
+   }
+  ],
+  "check": "A listener hears each break you wrote.",
+  "symptoms": "It's prose cut into lines. The breaks don't change how anything sounds."
+ },
+ {
+  "id": "lineation.every-line-stops",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "Four or more consecutive lines each end at a clause boundary with punctuation.",
+  "not_this": "A litany, where the steady stop is the point.",
+  "diagnosis": "From “{quote}”, every line ends where its sentence pauses, so the lines fall into one beat.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Run one line into the next where a word would gain stress at the break."
+   }
+  ],
+  "check": "",
+  "symptoms": "Every line ends with a full stop, so it thuds. The lines all pause the same way."
+ },
+ {
+  "id": "lineation.light-word-lifted",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "A line begins with a light word (it, the, of, and) that the context does not need to stress.",
+  "not_this": "A light word stressed on purpose, such as a turn on 'but' or 'yet'.",
+  "diagnosis": "“{quote}” opens a line, so the break throws stress on a word that carries little.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the light word back to the end of the line before, or rebreak."
+   }
+  ],
+  "check": "",
+  "symptoms": "Lines start on small words that get too much stress. The break makes an unimportant word stand out."
+ },
+ {
+  "id": "lineation.rhyme-inversion",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "A line inverts normal word order ('the night so cold did fall') so a rhyme word lands at its end.",
+  "not_this": "",
+  "diagnosis": "“{quote}” bends word order to land the rhyme, and the reader hears the bending.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Use the normal word order, then find a rhyme that fits it, or drop the rhyme."
+   }
+  ],
+  "check": "",
+  "symptoms": "The word order is twisted to force a rhyme. It sounds old-fashioned and forced to fit the rhyme."
+ },
+ {
+  "id": "lineation.weak-line-end",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "A line ends on an article, preposition or other light word, and the break does no visible work.",
+  "not_this": "The stumble at the break is the point: a hesitation the poem wants.",
+  "diagnosis": "This line ends on “{quote}”, a word with little weight.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Try breaking the line on an image or a verb."
+   }
+  ],
+  "check": "Read only the line-ends down the page.",
+  "symptoms": "The lines stop on little words with no weight. The line endings fall on filler words."
+ },
+ {
+  "id": "mode.blow-by-blow",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "An action, fight or physical scene records every step, including routine motion and repetitions that are the same.",
+  "not_this": "A climactic moment the piece wants the reader to live through slowly.",
+  "diagnosis": "“{quote}” records motion step by step, so the beats that matter are lost among the routine ones.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Skip the routine steps and jump from one significant beat to the next."
+   },
+   {
+    "kind": "cut",
+    "text": "Keep a few intense, precise details and let the reader's imagination do the rest."
+   }
+  ],
+  "check": "Every beat that remains changes something.",
+  "symptoms": "Every small movement is logged. A step-by-step record instead of the moments that matter."
+ },
+ {
+  "id": "mode.key-moment-rushed",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The climax, confrontation or pivotal moment of a scene passes in a sentence or two, while less important stretches get more space.",
+  "not_this": "Speed itself carries the shock the piece wants.",
+  "diagnosis": "The pivotal moment, “{quote}”, passes faster than the stretches around it.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Slow down: more sentences, shorter ones, and the pauses you would normally skip."
+   },
+   {
+    "kind": "add",
+    "text": "Add what the character senses in that moment: sound, touch, the body."
+   }
+  ],
+  "check": "The best moment takes the most room on the page.",
+  "symptoms": "The big moment is over in a line while less important things get paragraphs. The climax rushes past."
+ },
+ {
+  "id": "mode.over-scened",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Several sentences dramatize routine action, travel, arrival, small talk or offstage recounting, and by the end nothing has changed.",
+  "not_this": "A quiet scene whose movement is emotional: a thought unspoken, a shift in how the reader sees someone.",
+  "diagnosis": "“{quote}” gives scene time to movement where nothing changes.",
+  "moves": [
+   {
+    "kind": "mode-swap",
+    "text": "Compress the stretch to one sentence of summary and start the scene where something turns."
+   },
+   {
+    "kind": "cut",
+    "text": "Select only the actions with the most impact; skip the rest."
+   }
+  ],
+  "check": "By its end, the scene has left the reader somewhere new.",
+  "symptoms": "A routine stretch gets told in full and nothing happens. Too much space for ordinary actions."
+ },
+ {
+  "id": "mode.pace-unvaried",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "Several sections in a row run at the same intensity, all fast conflict or all slow reflection, with no change.",
+  "not_this": "Action rising toward a climax, where fast sections should follow each other.",
+  "diagnosis": "Leading into “{quote}”, the pace has not changed for a long stretch, and the reader goes numb.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "After a fast stretch, give the reader a slower section to breathe."
+   },
+   {
+    "kind": "recast",
+    "text": "Lower the intensity of one scene so the next can rise."
+   }
+  ],
+  "check": "",
+  "symptoms": "The intensity never changes, so I go numb. No breathing space between high points."
+ },
+ {
+  "id": "mode.repeated-as-scene",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "An action, conversation or feeling that happened many times is staged as if it happened once, or staged more than once.",
+  "not_this": "One occurrence differs from the rest, and that difference is the point.",
+  "diagnosis": "“{quote}” stages something that happened again and again, when the recurrence is the point.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Tell it in repeated time: 'would', 'always', 'every Sunday'."
+   },
+   {
+    "kind": "recast",
+    "text": "Or list the recurring items in one sentence, so the pattern carries the meaning."
+   }
+  ],
+  "check": "The reader feels the habit, not one day.",
+  "symptoms": "Something that happened many times is told as a single event, or told again and again. A habit staged like a one-off."
+ },
+ {
+  "id": "mode.reported-not-dramatized",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A turning point, decision, revelation or other moment the piece treats as important is told in one or two sentences of summary.",
+  "not_this": "The moment matters less than what follows from it, and brevity is the point.",
+  "diagnosis": "“{quote}” reports in summary a moment the piece treats as a turning point.",
+  "moves": [
+   {
+    "kind": "mode-swap",
+    "text": "If this moment matters, write it as a scene: one place, one time, what was said and done."
+   },
+   {
+    "kind": "mode-swap",
+    "text": "Keep the summary around it, and stage only the few seconds that turn."
+   }
+  ],
+  "check": "The reader watches the moment instead of being told it happened.",
+  "symptoms": "The most important moment is only summarized. A turning point passes in a sentence of report."
+ },
+ {
+  "id": "mode.speech-summarized",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction",
+   "fiction"
+  ],
+  "trigger": "The block summarizes what someone said at a moment the surrounding text treats as important.",
+  "not_this": "The exact words are unknown in nonfiction and cannot be reconstructed honestly.",
+  "diagnosis": "“{quote}” summarizes words the reader may want to hear.",
+  "moves": [
+   {
+    "kind": "ask",
+    "text": "What were the actual words? If you have them, try one quoted line in place of the summary."
+   }
+  ],
+  "check": "",
+  "symptoms": "An important conversation is summarized; I don't get the actual words. I want to hear what was said."
+ },
+ {
+  "id": "order.answer-first",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "The block gives a conclusion before the reader has met the problem or question it answers.",
+  "not_this": "A piece that must lead with its point for a busy reader, such as a report or a news item.",
+  "diagnosis": "“{quote}” answers a question the reader has not been asked yet.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Put the problem first and let this sentence arrive after it."
+   }
+  ],
+  "check": "",
+  "symptoms": "It gives the answer before I know the question. The conclusion comes before the problem."
+ },
+ {
+  "id": "order.bad-interruption-point",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Background or explanation is inserted between actions, or before the reader is hooked, where it stalls the story.",
+  "not_this": "The action has reached a natural pause, such as a line that the narrator needs to reflect on.",
+  "diagnosis": "The explanation at “{quote}” arrives where it stalls the action instead of heightening it.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the explanation to a moment when something hangs in the balance, or to a natural pause."
+   },
+   {
+    "kind": "move",
+    "text": "Hold long background until the reader is already caught by the action."
+   }
+  ],
+  "check": "The reader is eager to return to the action after the pause.",
+  "symptoms": "Background interrupts at the worst possible moment. The explanation stalls the action."
+ },
+ {
+  "id": "order.buried-lead",
+  "level": "structure",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir",
+   "fiction"
+  ],
+  "trigger": "Later in the piece there is an anecdote, image or fact stronger than the current opening, and the opening is a windup.",
+  "not_this": "The later moment only works because of what comes before it.",
+  "diagnosis": "“{quote}” is a stronger way into the piece than its current opening.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Try opening with this, and move the current opening later or cut it."
+   }
+  ],
+  "check": "The new first paragraph gives a reason to read the second.",
+  "symptoms": "The best material is saved for later, behind a dull start. A stronger opening is buried further down."
+ },
+ {
+  "id": "order.key-fact-buried",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The most surprising or consequential sentence of a paragraph sits in its middle, neither leading nor closing it.",
+  "not_this": "Later sentences depend on it being early.",
+  "diagnosis": "“{quote}” is the sentence a reader would remember, and it sits mid-paragraph.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move it to the end of the paragraph, where it lands with the most force."
+   },
+   {
+    "kind": "move",
+    "text": "Or move it to the start, and let the rest of the paragraph follow from it."
+   }
+  ],
+  "check": "The paragraph's last sentence alone carries its point.",
+  "symptoms": "The most striking fact is hidden in the middle. The important sentence gets no weight."
+ },
+ {
+  "id": "order.lead-overstuffed",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "The first paragraph crams in who, what, when, where and why at once.",
+  "not_this": "A news item, where the reader wants every fact at once.",
+  "diagnosis": "“{quote}” tries to deliver every fact at once, so none of them lands.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep the one fact that raises a question; move the others later."
+   }
+  ],
+  "check": "The first paragraph has one clear focus.",
+  "symptoms": "The first sentence crams in every fact at once. Too many details in the opening."
+ },
+ {
+  "id": "order.outcome-first",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "The narration, or a setup summary, reveals the result of an action before the reader sees the action.",
+  "not_this": "The tension is meant to be how it happens, not whether; the outcome is known on purpose.",
+  "diagnosis": "“{quote}” tells the outcome before the attempt, so the attempt has no suspense left.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the outcome to after the attempt."
+   },
+   {
+    "kind": "cut",
+    "text": "Cut the sentence that gives the result away and let the scene show it."
+   }
+  ],
+  "check": "Reading the attempt, you do not yet know how it ends.",
+  "symptoms": "I know how it ends before it happens. The result is given away before the attempt."
+ },
+ {
+  "id": "order.plateau",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "Paragraphs make one point after another at the same weight, with no build toward a strongest point.",
+  "not_this": "A list piece whose points are meant to be equal.",
+  "diagnosis": "“{quote}” is one more point at the same level, so the piece stays on a plateau.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Order the points from least to most important, so the strongest arrives last."
+   }
+  ],
+  "check": "Each point raises the stakes of the one before.",
+  "symptoms": "Point after point at the same level; nothing builds. A list, not an argument that rises."
+ },
+ {
+  "id": "order.point-last",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay"
+  ],
+  "trigger": "In exposition, a paragraph's sentences build toward a point stated only in its last sentence, or never stated.",
+  "not_this": "A personal essay's deliberate inductive build, or narrative paragraphs.",
+  "diagnosis": "The reader meets “{quote}” without knowing what the paragraph is building to.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "State the point in the first sentence, and keep the rest as its support."
+   },
+   {
+    "kind": "add",
+    "text": "If the delay is the suspense, signal early that a point is coming."
+   }
+  ],
+  "check": "Read only first sentences: the argument still holds.",
+  "symptoms": "I don't know what the paragraph is building to until the end. Facts pile up before the point arrives."
+ },
+ {
+  "id": "order.scene-without-setup",
+  "level": "structure",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A dramatic scene or turning point arrives without anything before it that tells the reader what is normal, who these people are, or what to expect.",
+  "not_this": "A deliberate cold open, where confusion is the effect.",
+  "diagnosis": "The scene at “{quote}” lands without setup, so the reader cannot feel what it breaks.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Before the scene, add a short summary of the ordinary routine this scene disturbs."
+   },
+   {
+    "kind": "add",
+    "text": "Before the scene, add one detail that makes the reader expect something."
+   }
+  ],
+  "check": "The reader knows what is at risk before the scene begins.",
+  "symptoms": "A big moment lands but I don't know what normal was. I can't feel what this breaks because I wasn't shown the before."
+ },
+ {
+  "id": "order.slow-entry",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A scene or piece begins with preliminaries, setup or aimless action before the moment that matters.",
+  "not_this": "A slow opening that sets a mood the scene needs, with something already happening.",
+  "diagnosis": "The scene circles before it starts; “{quote}” is setup the reader does not need yet.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut to the first moment where something is at stake, and start there."
+   },
+   {
+    "kind": "move",
+    "text": "Open in the middle of an action or a line of dialogue, and fill in later."
+   }
+  ],
+  "check": "Something happens in the first lines.",
+  "symptoms": "The story takes too long to start. A long warm-up before anything matters."
+ },
+ {
+  "id": "order.then-not-because",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "An event happens by coincidence or without a cause the reader has seen, or events follow each other with 'then' but not 'because'.",
+  "not_this": "A coincidence that sets the story in motion at the very start.",
+  "diagnosis": "“{quote}” happens without a cause the reader has seen, so it reads as the author's convenience.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Plant the cause earlier: a motive, an object, or a plan that makes this event follow."
+   },
+   {
+    "kind": "recast",
+    "text": "Replace the coincidence with a choice a character makes."
+   }
+  ],
+  "check": "You can say why this happened, from the page.",
+  "symptoms": "It happens by luck, not because of anything that came before. A coincidence solves the problem."
+ },
+ {
+  "id": "order.withheld-fact",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A memoir block alludes to a fact the writer clearly knows ('what came later', 'the diagnosis') without naming it.",
+  "not_this": "A deliberate reveal the piece's outline marks.",
+  "diagnosis": "“{quote}” hints at something you know and the reader does not, which may read as withholding.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Name it now, and let the suspense move to how it unfolded."
+   }
+  ],
+  "check": "",
+  "symptoms": "The writer hints at something they know and won't say. A tease that feels like withholding."
+ },
+ {
+  "id": "orientation.continuity-slip",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A detail contradicts one earlier in the text: an object vanishes, a person is in two places, a time does not add up.",
+  "not_this": "",
+  "diagnosis": "“{quote}” contradicts something established earlier.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Make it agree with the earlier detail, or change the earlier detail."
+   }
+  ],
+  "check": "",
+  "symptoms": "A detail contradicts an earlier one. Something that was gone is back, or the timing doesn't add up."
+ },
+ {
+  "id": "orientation.flashback-unmarked",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "The narrative moves into or out of the past, and nothing in the verbs, a marker, or a break tells the reader.",
+  "not_this": "A slide into memory that a tense change already marks.",
+  "diagnosis": "At “{quote}”, the story has moved in time, and the reader cannot tell when they are.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Mark the entry with a tense shift: a few past-perfect verbs, then simple past."
+   },
+   {
+    "kind": "add",
+    "text": "Mark the return with a time marker, a line break, or dialogue that restarts the present."
+   }
+  ],
+  "check": "At every sentence the reader knows whether it is now or then.",
+  "symptoms": "I can't tell what's memory and what's now. We slide into the past without a signal."
+ },
+ {
+  "id": "orientation.ground-the-strange",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction"
+  ],
+  "trigger": "A fantastic, invented or surreal element appears before the reader has any grip on the world it belongs to.",
+  "not_this": "Disorientation is the effect the piece wants at this point.",
+  "diagnosis": "“{quote}” asks the reader to accept a strange thing before they know the world it lives in.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Ground it first: one realistic, concrete detail of the world around it."
+   },
+   {
+    "kind": "add",
+    "text": "Let the story explain the world inside itself, a fact at a time, as the characters need it."
+   }
+  ],
+  "check": "The strange thing surprises, but does not confuse.",
+  "symptoms": "Invented words and strange things before I understand the world. I have nothing familiar to hold on to."
+ },
+ {
+  "id": "orientation.no-recurring-subject",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "Across three or more consecutive sentences the grammatical subject changes each time, and no subject recurs.",
+  "not_this": "A survey or list that is about many things by design.",
+  "diagnosis": "From “{quote}” on, each sentence is about something new, so the paragraph has no one to follow.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Make the paragraph's main actor the subject of most sentences."
+   }
+  ],
+  "check": "List each sentence's first words: one actor recurs.",
+  "symptoms": "Every sentence is about something different, so there's no centre. I can't tell whose story this is."
+ },
+ {
+  "id": "orientation.opening-unoriented",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "An opening or a standalone scene assumes knowledge the reader does not have: who these people are, what world this is, who is telling it.",
+  "not_this": "The confusion is short and deliberate, and the next lines resolve it.",
+  "diagnosis": "“{quote}” assumes the reader already knows who and where they are.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add the one fact of situation the reader needs to follow the scene."
+   },
+   {
+    "kind": "add",
+    "text": "In memoir, give the year, your age and the place in one sentence."
+   }
+  ],
+  "check": "The scene stands on its own without your notes.",
+  "symptoms": "It assumes I already know these people and this place. I'm dropped in without context."
+ },
+ {
+  "id": "orientation.scene-unanchored",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A scene begins, often after summary, and the reader cannot tell when or where it takes place.",
+  "not_this": "The place and time are already clear from the paragraph before.",
+  "diagnosis": "The scene at “{quote}” floats: the reader does not know when or where it happens.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Open the scene with a simple time or place marker."
+   },
+   {
+    "kind": "specify",
+    "text": "Anchor it with what the narrator sees, which tells the time and place at once."
+   }
+  ],
+  "check": "The first sentence of the scene places the reader.",
+  "symptoms": "A scene starts and I can't tell where or when it is. No anchor when the scene begins."
+ },
+ {
+  "id": "orientation.sentence-link-broken",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence opens with new information and leaves the old, linking information for later or out, so the reader must supply the link.",
+  "not_this": "A deliberate jump for effect, such as a one-line paragraph after a long one.",
+  "diagnosis": "“{quote}” does not lead on from the sentence before, so the reader loses the thread.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Start the sentence with what the reader already knows, and end with what is new."
+   },
+   {
+    "kind": "ask",
+    "text": "What connects this sentence to the last? Say it in a word, such as 'because' or 'so'."
+   }
+  ],
+  "check": "Each sentence picks up where the last one left off.",
+  "symptoms": "The sentences don't connect; I have to guess the link. Each sentence starts somewhere new."
+ },
+ {
+  "id": "orientation.transition-jolt",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The text moves between scene and summary, or between two scenes, and the reader is jolted about where or when they are.",
+  "not_this": "A deliberate jump cut, where the next scene orients the reader in its first line.",
+  "diagnosis": "The move at “{quote}” jolts the reader out of the story.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Carry a word, image or object across the shift so the two sides connect."
+   },
+   {
+    "kind": "add",
+    "text": "Add a short connecting phrase, or a white space break, to mark the shift."
+   }
+  ],
+  "check": "The reader crosses the shift without rereading.",
+  "symptoms": "The jump between scenes throws me out. An abrupt switch with no bridge."
+ },
+ {
+  "id": "orientation.unclear-speaker",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "In a run of dialogue with two or more speakers, a line cannot be assigned to a speaker without counting back.",
+  "not_this": "A two-person exchange so short and distinct that tags would only slow it.",
+  "diagnosis": "The reader cannot tell who says “{quote}” without counting back.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add a plain tag, placed before the line if the speaker could be misread."
+   },
+   {
+    "kind": "add",
+    "text": "Or attach a small action by the speaker to the line."
+   }
+  ],
+  "check": "Every line's speaker is clear at first reading.",
+  "symptoms": "I lost track of who is talking. I have to count lines to work out the speaker."
+ },
+ {
+  "id": "orientation.unmarked-shift",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Time or place changes between the previous block and this one, or a summary leaps across time, and no word marks the change.",
+  "not_this": "Choppy, unmarked jumps that portray a disjointed mind, or scenes stacked like an album of memories.",
+  "diagnosis": "At “{quote}”, time or place has changed, but nothing tells the reader.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add a short marker of when or where at the start of the sentence."
+   },
+   {
+    "kind": "add",
+    "text": "Let a detail show the time passing, such as the season or the light."
+   }
+  ],
+  "check": "Someone reading only this paragraph knows when and where it is.",
+  "symptoms": "Time or place changed and nothing told me. I lost track of when and where we are."
+ },
+ {
+  "id": "presence.narrator-absent",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction",
+   "essay"
+  ],
+  "trigger": "The block reports an event the narrator witnessed or lived and gives no action, thought or sensation of the narrator's.",
+  "not_this": "A deliberately self-effacing narrator whose absence is the effect.",
+  "diagnosis": "At “{quote}”, the reader sees the event but not you.",
+  "moves": [
+   {
+    "kind": "ask",
+    "text": "What did you do or feel in the minute after? Not remembering can go on the page too."
+   }
+  ],
+  "check": "",
+  "symptoms": "The writer was there, but I don't know what they felt or did. It reads like a report, not a memory."
+ },
+ {
+  "id": "presence.no-interior",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A character acts or speaks at a charged moment, and the text gives only the surface: no thought, no unspoken reaction.",
+  "not_this": "The outward action already carries the moment, and a thought would only repeat it.",
+  "diagnosis": "At “{quote}”, we see what they do but not what they think and leave unsaid.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add the thought they would not say aloud, written directly, like dialogue without quotation marks."
+   }
+  ],
+  "check": "The thought adds what the action could not show.",
+  "symptoms": "Something big happens and I get nothing from inside their head. Only the surface at a charged moment."
+ },
+ {
+  "id": "presence.no-reflection",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction",
+   "essay",
+   "fiction"
+  ],
+  "trigger": "A narrative moves from event to event, and no narrating voice ever says why something happened or what it meant.",
+  "not_this": "A piece that deliberately withholds commentary and lets the events speak.",
+  "diagnosis": "After “{quote}”, the narrator reports what happened but never what it meant.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "At a natural pause, add a sentence of reflection: why this happened, or what it changed."
+   },
+   {
+    "kind": "add",
+    "text": "Let the reflection raise an idea the story will then live out."
+   }
+  ],
+  "check": "The reflection says something the events alone could not.",
+  "symptoms": "Events happen, but the writer never says what any of it meant. A timeline with no one making sense of it."
+ },
+ {
+  "id": "presence.reflection-unanchored",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character's reflection floats free of the scene: no place, no moment, no trigger in what is happening.",
+  "not_this": "Reflection explicitly from a later vantage, framed as such.",
+  "diagnosis": "The reflection at “{quote}” floats outside any moment of the scene.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Place it in the scene: tie it to something the character sees, hears or does just then."
+   }
+  ],
+  "check": "",
+  "symptoms": "The reflection floats; it isn't tied to any moment or place. General musing with no one standing in it."
+ },
+ {
+  "id": "purpose.digression",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Description, background or reflection interrupts an ongoing scene or line of action for more than a paragraph, or is not tied to what is happening.",
+  "not_this": "A short insertion that slows the pace on purpose, or a digression placed while something hangs in the balance.",
+  "diagnosis": "At “{quote}”, the story stops while the reader waits to get back to it.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep only what the next moment of action needs; cut the rest or move it later."
+   },
+   {
+    "kind": "move",
+    "text": "Weave the needed detail into the action, as a clause while a character moves or speaks."
+   },
+   {
+    "kind": "cut",
+    "text": "Keep the digression to a paragraph or two, then return to the action at once."
+   }
+  ],
+  "check": "Read the scene without the insertion; nothing essential is missing.",
+  "symptoms": "A long aside interrupts what's happening. The story stops for a detour."
+ },
+ {
+  "id": "purpose.ending-fizzles",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The last paragraph of a scene, section or piece trails off into summary, a general statement, a sentimental line or a status update.",
+  "not_this": "An ending that is quiet on purpose and already ends on a concrete image or act.",
+  "diagnosis": "The ending trails off at “{quote}” instead of landing.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "End one sentence earlier, on the last concrete image or action."
+   },
+   {
+    "kind": "recast",
+    "text": "End on a deliberate action, a line of dialogue with no reply, or a sensory detail."
+   },
+   {
+    "kind": "move",
+    "text": "For a section end, leave something unresolved that points to what comes next."
+   }
+  ],
+  "check": "The last sentence is one a reader would remember.",
+  "symptoms": "The ending trails off. It closes on a vague, generic line."
+ },
+ {
+  "id": "purpose.ending-past-the-end",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The piece reaches a natural ending before its final paragraph, and the last paragraph explains or repeats it.",
+  "not_this": "A closing paragraph that turns the ending, rather than restating it.",
+  "diagnosis": "The piece has already ended before “{quote}”.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Try stopping at the earlier ending and cutting everything after it."
+   }
+  ],
+  "check": "The new last line carries the weight the old one explained.",
+  "symptoms": "It had already ended, and then it keeps explaining. The last paragraph repeats an ending that already happened."
+ },
+ {
+  "id": "purpose.expository-lump",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A block of background or explanation arrives all at once, in the author's voice, before or instead of the story.",
+  "not_this": "The reader cannot follow the next scene without it, and it is as short as it can be.",
+  "diagnosis": "“{quote}” delivers background as a lecture, and the story waits while the reader takes it in.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut it to what the reader needs to follow the next moment, and no more."
+   },
+   {
+    "kind": "move",
+    "text": "Break it up and slip each piece into the action as a clause, a remark, or a thought."
+   },
+   {
+    "kind": "mode-swap",
+    "text": "Let a character in the scene carry the needed fact, in speech the moment calls for."
+   }
+  ],
+  "check": "No sentence explains what a later scene could show.",
+  "symptoms": "A big block of background arrives all at once. It's a lecture before the story."
+ },
+ {
+  "id": "purpose.flashback-costs-momentum",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A flashback or memory interrupts a present scene, or several stack inside one scene.",
+  "not_this": "The flashback changes how the reader sees the present scene, and it is anchored to something in it.",
+  "diagnosis": "The move back at “{quote}” stops the present scene without changing how we see it.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the flashback, or keep only the one memory the present scene needs."
+   },
+   {
+    "kind": "move",
+    "text": "Tie it to an object or line in the present scene that calls it up."
+   }
+  ],
+  "check": "The present scene means more after the flashback than before.",
+  "symptoms": "A memory interrupts the scene and it loses momentum. The flashbacks stall the present action."
+ },
+ {
+  "id": "purpose.neat-bow",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The ending ties off every loose end or states the lesson outright.",
+  "not_this": "A form, such as a fable, that promises its moral.",
+  "diagnosis": "“{quote}” ties the ending off so completely that nothing is left to stay with the reader.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the stated lesson and end on the act or image that implies it."
+   }
+  ],
+  "check": "The reader still has something to think about.",
+  "symptoms": "Everything is tied up too neatly and the lesson is announced. Too tidy; nothing is left for me."
+ },
+ {
+  "id": "purpose.no-job",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A paragraph or passage neither advances the action or argument nor sets up what follows; the neighbours join without it.",
+  "not_this": "A deliberate pause that the piece has earned, such as a breather after a run of intense scenes.",
+  "diagnosis": "The paragraph at “{quote}” does not yet show what it adds to its neighbours.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Read the text around it without this paragraph. If nothing is lost, cut it."
+   },
+   {
+    "kind": "move",
+    "text": "If something is lost, lead with that one thing and cut the rest of the paragraph."
+   }
+  ],
+  "check": "The neighbours read on without a seam.",
+  "symptoms": "This paragraph could go and I wouldn't miss it. It doesn't move anything forward."
+ },
+ {
+  "id": "purpose.no-nut-graf",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "An essay has opened with a story or scene, and by the third or fourth paragraph it still has not said why the story matters.",
+  "not_this": "A personal essay that lets the meaning arrive at the end on purpose.",
+  "diagnosis": "By “{quote}” the reader has a story but not yet the reason they are reading it.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "After the opening story, add a short paragraph on why this matters and what the piece will show."
+   }
+  ],
+  "check": "A reader can say what the essay is about after its first page.",
+  "symptoms": "I'm several paragraphs in and still don't know why this story matters. It never says what larger point it's making."
+ },
+ {
+  "id": "purpose.no-so-what",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay"
+  ],
+  "trigger": "A paragraph in an argument ends on a finding or claim and says nothing of why it matters or to whom.",
+  "not_this": "An intermediate step in a chain whose stake the piece has already stated.",
+  "diagnosis": "“{quote}” ends the paragraph, and the reader is not told why it matters.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add one closing sentence that names who should care and what changes for them."
+   }
+  ],
+  "check": "A stranger could answer 'so what?' from this paragraph.",
+  "symptoms": "Interesting, but why does it matter? It never says who should care."
+ },
+ {
+  "id": "purpose.opening-no-pull",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The first paragraph of a piece, chapter or section states a situation, a harmony or an abstraction, and raises no question the reader wants answered.",
+  "not_this": "A quiet opening in which something is still happening or a detail already makes the reader wonder.",
+  "diagnosis": "The opening, “{quote}”, answers questions the reader has not asked yet, so nothing pulls them on.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Bring forward the most surprising fact or action in the piece, and start there."
+   },
+   {
+    "kind": "cut",
+    "text": "Hold back one piece of information until a little later, so the first lines raise a question."
+   },
+   {
+    "kind": "specify",
+    "text": "Replace the abstract opening line with one person, visible, doing or saying something."
+   }
+  ],
+  "check": "After the first sentence the reader has a question.",
+  "symptoms": "The opening gives me no reason to keep reading. A generic start that raises no question."
+ },
+ {
+  "id": "purpose.reflection-idle",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A passage of reflection says something obvious, general or vague about what came before.",
+  "not_this": "Reflection that tells the reader something the events could not: why it happened or what it meant.",
+  "diagnosis": "The reflection “{quote}” says what any reader already sees.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the reflection, or keep only the part that says what the events could not."
+   },
+   {
+    "kind": "specify",
+    "text": "Replace the general thought with the particular thing the narrator understood."
+   }
+  ],
+  "check": "The reflection says something the scene did not.",
+  "symptoms": "The reflection is a cliché anyone could write. A greeting-card thought instead of an insight."
+ },
+ {
+  "id": "purpose.says-does",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "A paragraph in an argument seems to do the same work as the paragraph before it.",
+  "not_this": "The repeat is a deliberate return, marked as one.",
+  "diagnosis": "The paragraph at “{quote}” may do the same job as the one before it.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Write one line for what each paragraph does. If the lines match, merge the paragraphs or cut one."
+   }
+  ],
+  "check": "",
+  "symptoms": "This paragraph makes the same point as the last one. It repeats the previous paragraph's job."
+ },
+ {
+  "id": "purpose.scene-no-change",
+  "level": "structure",
+  "type": "fault",
+  "scope": "scene",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "From the scene's first paragraph to its last, no character's situation, relationship or understanding changes, and neither does the reader's view of them.",
+  "not_this": "A setup scene whose job is to establish the ordinary that a later scene breaks.",
+  "diagnosis": "The scene ends at “{quote}” where it began: nothing has changed for anyone in it.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Find the one change this scene exists for, and make it happen on the page."
+   },
+   {
+    "kind": "cut",
+    "text": "If there is none, compress the scene to a sentence of summary."
+   }
+  ],
+  "check": "You can name what is different at the scene's end.",
+  "symptoms": "The scene ends where it began. Nothing is different at the end."
+ },
+ {
+  "id": "purpose.two-points",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "A paragraph turns to a second, separate point partway through without linking it to the first.",
+  "not_this": "The second point grows directly out of the first and the paragraph says how.",
+  "diagnosis": "At “{quote}”, the paragraph turns to a second point.",
+  "moves": [
+   {
+    "kind": "split-merge",
+    "text": "Start a new paragraph at this sentence."
+   },
+   {
+    "kind": "add",
+    "text": "If the two points depend on each other, add one sentence that says how."
+   }
+  ],
+  "check": "Each paragraph's first sentence now predicts its end.",
+  "symptoms": "The paragraph changes subject halfway. Two separate ideas share one paragraph."
+ },
+ {
+  "id": "redundancy.announcing",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay"
+  ],
+  "trigger": "A sentence announces what the piece or paragraph will do ('In this essay I will', 'This section discusses') before saying it.",
+  "not_this": "Metacommentary that tells the reader how to read a claim, or a map a long piece needs.",
+  "diagnosis": "“{quote}” announces the point, and the next sentence makes it.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the announcement and start with the claim itself."
+   }
+  ],
+  "check": "",
+  "symptoms": "It tells me what it's going to say instead of saying it. A plan for the essay instead of the essay."
+ },
+ {
+  "id": "redundancy.double-image",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Two images or comparisons close together convey the same thing.",
+  "not_this": "The second image deliberately turns or undercuts the first.",
+  "diagnosis": "“{quote}” is a second image for what the first already conveyed.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep the stronger image and cut the other."
+   }
+  ],
+  "check": "",
+  "symptoms": "Two comparisons in a row saying the same thing. One image would be enough."
+ },
+ {
+  "id": "redundancy.echo-word",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A distinctive word, or a repeated action like 'she laughed', recurs nearby without carrying emphasis.",
+  "not_this": "The repetition is honest or emphatic, and a synonym would be farfetched. Common words like 'said' never count.",
+  "diagnosis": "“{quote}” repeats a distinctive word or action from close by, and the echo draws attention.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Keep the word where it matters most, and recast the other sentence."
+   },
+   {
+    "kind": "specify",
+    "text": "For a repeated action, make each occurrence particular instead of the same phrase."
+   }
+  ],
+  "check": "",
+  "symptoms": "A distinctive word keeps coming back and I notice it. The same word repeats too close together."
+ },
+ {
+  "id": "redundancy.poem-explains-ending",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "A poem's final line or stanza states, as a lesson or feeling, what its images have already carried.",
+  "not_this": "A closing statement that turns or complicates the images, not glosses them.",
+  "diagnosis": "“{quote}” explains what the images above it have already done.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "End on the last image. Keep the statement if it turns the poem somewhere new."
+   }
+  ],
+  "check": "Cover the last line: the feeling is still clear.",
+  "symptoms": "The last lines explain what the images already did. The poem tells me what to feel at the end."
+ },
+ {
+  "id": "redundancy.restating-close",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "A paragraph's last sentence restates its first sentence or its main claim and adds nothing.",
+  "not_this": "A long paragraph where the return helps the reader hold the thread.",
+  "diagnosis": "“{quote}” repeats what the paragraph already said.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "End the paragraph one sentence earlier."
+   },
+   {
+    "kind": "recast",
+    "text": "Or replace the restatement with the consequence the paragraph points to."
+   }
+  ],
+  "check": "The last sentence now adds something.",
+  "symptoms": "The last line says the first line again. The paragraph ends where it began."
+ },
+ {
+  "id": "redundancy.said-twice",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Two sentences, clauses or terms say the same thing, or one term already includes the other.",
+  "not_this": "A deliberate piling-up of words for effect.",
+  "diagnosis": "“{quote}” says again what the words beside it already said.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep the stronger, more specific version and cut the other."
+   },
+   {
+    "kind": "split-merge",
+    "text": "Merge the two sentences into one faster sentence."
+   }
+  ],
+  "check": "Each remaining clause adds information.",
+  "symptoms": "It says the same thing twice in different words. Doubled phrases that repeat themselves."
+ },
+ {
+  "id": "redundancy.summary-restates-scene",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "After a scene or dialogue, a sentence of summary, reflection or generalization explains what the scene already showed.",
+  "not_this": "The reflection takes the reader beyond the scene: why it happened, or what it changed.",
+  "diagnosis": "“{quote}” explains what the scene has already shown.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the explanation and trust the scene."
+   },
+   {
+    "kind": "recast",
+    "text": "Replace it with something the scene could not show: a quirk, a consequence, a later view."
+   }
+  ],
+  "check": "The paragraph after the scene tells the reader something new.",
+  "symptoms": "A sentence explains what the scene just showed. The narrator repeats what I already saw."
+ },
+ {
+  "id": "redundancy.two-channels",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A feeling or thought is given twice: named and also shown by an action, or thought and then said aloud.",
+  "not_this": "The named feeling differs from what the action shows, and the gap is the point. Memoir or essay reflection, where the writer's interpretation is what the reader came for.",
+  "diagnosis": "“{quote}” names what the action beside it already shows.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the name and keep the action. Keep the name if the action alone could be misread."
+   }
+  ],
+  "check": "Cover the name. Can you still tell what they feel?",
+  "symptoms": "The feeling is shown and then also named. I'm given the same emotion twice."
+ },
+ {
+  "id": "rhythm.chopped-connection",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Two closely connected clauses are split by a period, or strung with 'and… and… but' in a drone.",
+  "not_this": "The break is for emphasis.",
+  "diagnosis": "At “{quote}”, the connection between two clauses is lost in the break or the string of 'and'.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Join the two with a semicolon, or vary the connectors: when, because, though."
+   }
+  ],
+  "check": "",
+  "symptoms": "Everything strung together with 'and', droning on. Connected thoughts cut apart or run together."
+ },
+ {
+  "id": "rhythm.length-against-content",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A complicated perception or gathering feeling is chopped into short sentences, or a simple action is stretched into a long one.",
+  "not_this": "",
+  "diagnosis": "The length of “{quote}” works against what it says.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Let a complicated thought work itself out in one long sentence; keep a simple act short."
+   }
+  ],
+  "check": "",
+  "symptoms": "A big wave of feeling is chopped into tiny sentences. The sentence length fights what it describes."
+ },
+ {
+  "id": "rhythm.monotony",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Three or more sentences in a row share nearly the same length and shape, or one cadence runs unbroken.",
+  "not_this": "Repetition used deliberately, as incantation, and the reader can hear it is chosen.",
+  "diagnosis": "“{quote}” is one more sentence of the same length and shape as those before it.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Put one short sentence where the action or thought turns."
+   },
+   {
+    "kind": "procedure",
+    "text": "Read the stretch aloud; change the length of the sentence where you hear the drone."
+   }
+  ],
+  "check": "Read aloud, the rhythm changes where the meaning does.",
+  "symptoms": "Every sentence is the same length and it drones. The rhythm never changes."
+ },
+ {
+  "id": "rhythm.obvious-chime",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "creative-nonfiction",
+   "essay"
+  ],
+  "trigger": "Prose repeats a beat or sound as obviously as rhyme, so the reader hears the device.",
+  "not_this": "Poetry, or a passage meant to be chanted.",
+  "diagnosis": "The repeated beat in “{quote}” is so regular that the reader hears the device.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Vary one of the repeated beats so the pattern works under the surface."
+   }
+  ],
+  "check": "",
+  "symptoms": "The repetition is so regular I hear the trick. It sounds like a nursery rhyme."
+ },
+ {
+  "id": "rhythm.opener-rut",
+  "level": "line",
+  "type": "fault",
+  "scope": "draft",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Code reports that many sentences in the draft open with the same word or pattern, and this block has one.",
+  "not_this": "Anaphora used deliberately for effect.",
+  "diagnosis": "“{quote}” opens the way {count} sentences in this draft open.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Start one sentence in this block with its action or its object instead."
+   }
+  ],
+  "check": "",
+  "symptoms": "So many sentences start the same way. Repeated openings throughout the draft."
+ },
+ {
+  "id": "rhythm.pace-mismatch",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A fast or tense moment is told in long, slow sentences, or a slow moment in clipped ones.",
+  "not_this": "The contrast between rhythm and event is deliberate.",
+  "diagnosis": "The rhythm of “{quote}” moves slower than what it describes.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "For speed: short subject-verb sentences, action verbs, more paragraph breaks."
+   },
+   {
+    "kind": "recast",
+    "text": "For tension: shorter sentences, and resist rushing to the outcome."
+   }
+  ],
+  "check": "",
+  "symptoms": "A fast moment is told in slow, long sentences. The rhythm doesn't match the speed of what's happening."
+ },
+ {
+  "id": "rhythm.read-aloud",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The block has long sentences, stacked clauses or clustered sounds that may trip a reader, or its emotion may not survive a flat reading.",
+  "not_this": "",
+  "diagnosis": "“{quote}” may be hard to say in one breath.",
+  "moves": [
+   {
+    "kind": "procedure",
+    "text": "Read the block aloud. Mark where you stumble or run short of breath, and recast only those places."
+   },
+   {
+    "kind": "procedure",
+    "text": "Read it in a flat monotone; wherever the feeling dies, make the words carry it."
+   }
+  ],
+  "check": "",
+  "symptoms": "It's hard to say out loud; I trip over it. The sounds clog up."
+ },
+ {
+  "id": "rhythm.stress-position",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A sentence's most important word or phrase sits in its middle, and the sentence ends on a weaker tag such as a time phrase or pronoun.",
+  "not_this": "The sentence is a transition, and its weight should fall on the next one.",
+  "diagnosis": "“{quote}” ends on a weak phrase while its key word sits mid-sentence.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Reorder so the key word comes last, where English puts the stress."
+   },
+   {
+    "kind": "split-merge",
+    "text": "If the sentence holds two points worth stress, give each its own clause end, with a semicolon."
+   }
+  ],
+  "check": "Read it aloud; the stress lands on the key word.",
+  "symptoms": "Sentences end on weak filler instead of the important word. The key word is buried mid-sentence."
+ },
+ {
+  "id": "specificity.abstraction-glued",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry",
+   "fiction",
+   "memoir"
+  ],
+  "trigger": "A phrase joins a concrete noun to an abstraction in the form 'X of [abstraction]': 'sea of sorrow', 'dim lands of peace'.",
+  "not_this": "A coinage fresh enough to make the reader see, or a deliberate allusion.",
+  "diagnosis": "“{quote}” joins a thing to an abstraction, and the reader sees neither clearly.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep the concrete noun and let the context carry the feeling."
+   }
+  ],
+  "check": "",
+  "symptoms": "Things glued to abstractions, like a sea of sorrow. Vague feeling words attached to nouns."
+ },
+ {
+  "id": "specificity.approximate-word",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A word is close to the meaning but not exact, or a vague phrase ('a regular guy') lets every reader supply their own meaning.",
+  "not_this": "",
+  "diagnosis": "“{quote}” is near the meaning, not on it.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Say exactly what you mean; find the word whose meaning is the one you need."
+   }
+  ],
+  "check": "",
+  "symptoms": "Vague words that could mean anything. The word is close to the meaning but not on it."
+ },
+ {
+  "id": "specificity.cliche",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A phrase, image or comparison is familiar from overuse ('sparkling eyes', 'like a rock', 'more than life itself').",
+  "not_this": "A cliché spoken by a character, as characterization, or turned deliberately.",
+  "diagnosis": "“{quote}” is a phrase the reader has met many times, so it evokes nothing.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Say plainly what you mean, in the single exact word."
+   },
+   {
+    "kind": "specify",
+    "text": "Look again at the thing and name the detail no one else would notice."
+   }
+  ],
+  "check": "The phrase could only be in your piece.",
+  "symptoms": "Phrases I've read a thousand times. Worn-out comparisons."
+ },
+ {
+  "id": "specificity.fact-not-sensation",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The text states a fact or a mood ('it was raining', 'the room was tense') where the reader could be given the sensation.",
+  "not_this": "The fact is a quick transition and the sensation would slow the passage for nothing.",
+  "diagnosis": "“{quote}” states a fact the reader could feel instead.",
+  "moves": [
+   {
+    "kind": "specify",
+    "text": "Replace the fact with what it is like: not that it rained, but being rained on."
+   }
+  ],
+  "check": "",
+  "symptoms": "I'm told the facts but I don't feel them. Information instead of experience."
+ },
+ {
+  "id": "specificity.flat-summary",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A passage of summary reports facts or habits in general terms, with no concrete detail, sense or voice.",
+  "not_this": "A deliberately brisk bridge between scenes.",
+  "diagnosis": "“{quote}” summarizes in general terms, so it informs but does not let the reader see.",
+  "moves": [
+   {
+    "kind": "specify",
+    "text": "Give one concrete, particular detail that lets the reader infer more than the fact."
+   },
+   {
+    "kind": "specify",
+    "text": "For a repeated action, render one specific instance of it."
+   }
+  ],
+  "check": "The summary has one detail a reader would remember.",
+  "symptoms": "A dry summary with no concrete detail. It tells me what happened but I can't see it."
+ },
+ {
+  "id": "specificity.idle-detail",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A detail or object is included only because it happened or to decorate; it reveals no character, mood or theme and plays no later part.",
+  "not_this": "A detail that builds a believable world the reader needs, or that pays off later.",
+  "diagnosis": "“{quote}” is a detail doing no work: it reveals nothing and is never used.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut it."
+   },
+   {
+    "kind": "recast",
+    "text": "Or replace it with a detail that also reveals the person or sets the mood."
+   }
+  ],
+  "check": "Every remaining detail does two jobs.",
+  "symptoms": "Details that don't matter and go nowhere. Stuff included just because it was there."
+ },
+ {
+  "id": "specificity.image-misfit",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A metaphor or simile does not fit its context, or mixes two images that do not hold together.",
+  "not_this": "",
+  "diagnosis": "The image in “{quote}” does not fit what it describes, or it mixes two pictures.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Rewrite one side of the image so the comparison holds, and draws on the scene's own world."
+   }
+  ],
+  "check": "",
+  "symptoms": "The metaphors don't fit or they clash. Mixed images that don't hold together."
+ },
+ {
+  "id": "specificity.no-instance",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A general term, abstraction or statistic does the work that one particular person, object or instance could do, and no instance follows.",
+  "not_this": "The instance has just been given, and the general term names what it stands for.",
+  "diagnosis": "“{quote}” asks the reader to picture a category, not a thing.",
+  "moves": [
+   {
+    "kind": "specify",
+    "text": "Name the instance you had in mind, beside the general term or in its place."
+   },
+   {
+    "kind": "specify",
+    "text": "Turn the statistic or idea toward one person the reader can see."
+   }
+  ],
+  "check": "A reader could now point at it.",
+  "symptoms": "It's all general; not one real example. I can't picture a single specific case."
+ },
+ {
+  "id": "specificity.overcrowded-description",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A description piles up many details or lists items, trying to include everything.",
+  "not_this": "A catalogue used deliberately, for its rhythm or excess.",
+  "diagnosis": "“{quote}” piles on detail, so no single one stands out.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep the one to three details that do the most, and let the reader fill in the rest."
+   }
+  ],
+  "check": "One detail now shines.",
+  "symptoms": "An inventory rather than a description. So many details that none stands out."
+ },
+ {
+  "id": "specificity.poem-statement",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "poetry"
+  ],
+  "trigger": "A line states an emotion or abstraction outright where the rest of the poem works through images.",
+  "not_this": "The statement is the poem's turn, prepared by the images before it.",
+  "diagnosis": "“{quote}” states outright what the poem elsewhere shows through images.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Try an image in its place. Keep the statement if it is the poem's turn."
+   }
+  ],
+  "check": "",
+  "symptoms": "The poem suddenly states its feeling outright. A line of abstract statement among the images."
+ },
+ {
+  "id": "specificity.setting-against-mood",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "scene",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "The scene's setting (season, time of day, weather, state of the place) is neutral or works against the mood the scene wants.",
+  "not_this": "The contrast between setting and mood is deliberate irony.",
+  "diagnosis": "The setting at “{quote}” does not carry the mood of the scene.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Change one element of the setting, such as the hour or the weather, to carry the mood."
+   }
+  ],
+  "check": "",
+  "symptoms": "The setting does nothing for the mood. The weather and place feel neutral or wrong for the scene."
+ },
+ {
+  "id": "specificity.showy-sentence",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A figure of speech strains, is far-fetched, or is so striking that it stops the reader to admire the words; or figures come too densely.",
+  "not_this": "A lyric passage where the reader is meant to pause on the language.",
+  "diagnosis": "“{quote}” draws attention to the writing instead of the story.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut or plain the image, and let the sentence serve the story."
+   },
+   {
+    "kind": "cut",
+    "text": "Keep one figure of speech in this stretch, the one that earns its place."
+   }
+  ],
+  "check": "The reader keeps moving through the sentence.",
+  "symptoms": "The writing is showing off; I notice the words, not the story. Overwrought metaphors."
+ },
+ {
+  "id": "specificity.sight-only",
+  "level": "line",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A scene or description relies on sight alone, where sound, smell or touch would set its feeling.",
+  "not_this": "A passage about looking, where sight is the point.",
+  "diagnosis": "“{quote}” gives only what can be seen.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add one sound, smell or touch that sets the feeling of the place."
+   }
+  ],
+  "check": "",
+  "symptoms": "Only what things look like; no sound, smell or touch. All visual, with the other senses missing."
+ },
+ {
+  "id": "specificity.symbol-heavy",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "Symbolic details are stacked or pointed, so the symbolism announces itself.",
+  "not_this": "",
+  "diagnosis": "“{quote}” leans on its symbolism so hard that the reader sees the device.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Keep one symbolic detail, grounded as an ordinary object in the scene."
+   }
+  ],
+  "check": "",
+  "symptoms": "The symbolism is heavy-handed. Every object is a symbol, and it's obvious."
+ },
+ {
+  "id": "stakes.cost-unstated",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A character or narrator tries for something in the block, and nothing shows what failing would cost them.",
+  "not_this": "The cost is already clear from earlier in the piece.",
+  "diagnosis": "At “{quote}”, we see what they want but not what failing would cost.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add one line, before the attempt, that shows what is at risk."
+   }
+  ],
+  "check": "A reader could say what goes wrong if they fail.",
+  "symptoms": "I know what they're trying for but not what they'd lose. Nothing seems at risk."
+ },
+ {
+  "id": "stakes.memoir-no-stakes",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A memoir block narrates an event at length, and nothing shows what it threatened, changed or meant for the narrator.",
+  "not_this": "A block that sets up a cost the piece reveals later.",
+  "diagnosis": "At “{quote}”, we see what happened but not what it put at risk for you.",
+  "moves": [
+   {
+    "kind": "ask",
+    "text": "What did this threaten or change for you then? Put that near the start."
+   }
+  ],
+  "check": "",
+  "symptoms": "I don't know why this mattered to the writer. Nothing was at risk or changed for them."
+ },
+ {
+  "id": "stakes.no-clash",
+  "level": "idea",
+  "type": "fault",
+  "scope": "scene",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction",
+   "essay"
+  ],
+  "trigger": "Two or more people share the scene and want the same thing, or their different aims never meet.",
+  "not_this": "A scene of alliance that sets up a later betrayal.",
+  "diagnosis": "The people around “{quote}” want compatible things, so the scene has no friction.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Give each person a different intention, and bring the two aims into the same moment."
+   }
+  ],
+  "check": "Each person's aim gets in the way of the other's.",
+  "symptoms": "The people in the scene all want the same thing. No friction between them."
+ },
+ {
+  "id": "stakes.no-escalation",
+  "level": "structure",
+  "type": "fault",
+  "scope": "scene",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A danger or confrontation in the scene is met and ends, and nothing worse or more urgent follows it.",
+  "not_this": "The scene is the release after a climax.",
+  "diagnosis": "The pressure peaks at “{quote}” and then drains away, instead of building.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "When the first danger is overcome, raise a greater one before the scene ends."
+   },
+   {
+    "kind": "add",
+    "text": "Give the scene a deadline, and show it closing in."
+   }
+  ],
+  "check": "The scene's last beat is its most tense.",
+  "symptoms": "The danger comes and goes and nothing bigger follows. The tension peaks and drains away."
+ },
+ {
+  "id": "stakes.no-open-question",
+  "level": "structure",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A passage of setup or summary answers everything it raises, so the reader has no reason to go on.",
+  "not_this": "The end of a piece, where questions should close.",
+  "diagnosis": "“{quote}” explains everything at once, and leaves the reader nothing to wonder about.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Hold back the explanation of one action or fact until later."
+   },
+   {
+    "kind": "add",
+    "text": "Add one detail that makes the reader ask 'why?' or 'what next?'."
+   }
+  ],
+  "check": "At the end of the paragraph the reader has a question.",
+  "symptoms": "Everything is explained, so I have no reason to read on. No mystery pulls me forward."
+ },
+ {
+  "id": "stakes.reader-knows-more",
+  "level": "structure",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "The reader has learned something a character in the scene does not know, and the scene does not use it.",
+  "not_this": "",
+  "diagnosis": "The reader knows what the character at “{quote}” does not, and that gap can carry suspense.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Let the character move toward the danger the reader already sees, one step at a time."
+   }
+  ],
+  "check": "",
+  "symptoms": "I know something the character doesn't, but the scene doesn't use it. Wasted dramatic irony."
+ },
+ {
+  "id": "stakes.relief-too-soon",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A problem, threat or confrontation is raised and resolved within a sentence or two.",
+  "not_this": "The quick resolution is a false relief that sets up something worse.",
+  "diagnosis": "The tension raised at “{quote}” is relieved almost at once.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Hold the resolution back: deal with something else first, or add a complication."
+   },
+   {
+    "kind": "add",
+    "text": "Delay the urgent action with a brief thought or a small obstacle."
+   }
+  ],
+  "check": "The reader waits, and wants, before the relief comes.",
+  "symptoms": "The problem is solved before I can worry. The danger disappears as soon as it appears."
+ },
+ {
+  "id": "stakes.scene-no-want",
+  "level": "idea",
+  "type": "fault",
+  "scope": "scene",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "No one in the scene is trying to get anything; the scene is driven by the author's need to convey information, not a character's want.",
+  "not_this": "",
+  "diagnosis": "No one in this scene wants anything, so “{quote}” happens without pressure behind it.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Give the central character something to want in this scene, even something small, and let it drive what they do."
+   }
+  ],
+  "check": "Each action in the scene is someone trying to get something.",
+  "symptoms": "Nobody in the scene is trying to get anything. People exchange information; no one wants something."
+ },
+ {
+  "id": "stakes.want-unfelt",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction",
+   "essay"
+  ],
+  "trigger": "A character or subject acts in the block, but the reader cannot tell what they want, or they want nothing.",
+  "not_this": "A character whose lack of want is the subject, and the text shows what that costs.",
+  "diagnosis": "At “{quote}”, the reader cannot tell what this person wants, so nothing is at risk.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Show what they want right now, even something small, before anything blocks it."
+   },
+   {
+    "kind": "recast",
+    "text": "Recast the flat action so it shows the want behind it."
+   }
+  ],
+  "check": "A reader could say what the person wants in this scene.",
+  "symptoms": "I don't know what this person wants. Their actions aren't aimed at anything."
+ },
+ {
+  "id": "stakes.want-without-obstacle",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "Someone wants something in the scene and gets it, or moves toward it, with nothing in the way.",
+  "not_this": "An easy success that sets up a later reversal.",
+  "diagnosis": "“{quote}” shows a want meeting no resistance, so the scene has no tension.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Put something in the way: another person's want, a rule, a fear, or the wanter's own reluctance."
+   }
+  ],
+  "check": "The scene has two forces pulling against each other.",
+  "symptoms": "They want it and get it; no resistance. Nothing stands in the way."
+ },
+ {
+  "id": "support.abstraction-before-concrete",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The block reaches for a large abstraction before the reader has been given the concrete experience that would earn it.",
+  "not_this": "The concrete case has just been given, and this is where it rises to meaning.",
+  "diagnosis": "“{quote}” asks the reader to accept a big idea before they have seen the thing it comes from.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Give the particular first, and let the general statement follow from it."
+   },
+   {
+    "kind": "cut",
+    "text": "After a stretch of abstraction, return quickly to one precise observation."
+   }
+  ],
+  "check": "Every abstraction sits on something the reader has seen.",
+  "symptoms": "Big abstract wisdom before anything that earns it. The general comes before the particular."
+ },
+ {
+  "id": "support.claim-unsupported",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "A paragraph rests on a general claim and gives no case, figure or example for it.",
+  "not_this": "The support comes in the next paragraph, and the paragraph says so.",
+  "diagnosis": "“{quote}” carries the paragraph, but nothing here shows why it is true.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add the one case that convinced you, right after the claim."
+   }
+  ],
+  "check": "A doubter could now name your evidence.",
+  "symptoms": "A big claim with no evidence. Why should I believe this?"
+ },
+ {
+  "id": "support.hedged-claim",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "The block's central claim is wrapped in hedges, or the writer circles a thing without saying what they think.",
+  "not_this": "The doubt is real and the writer can say why.",
+  "diagnosis": "“{quote}” hedges the claim the paragraph exists to make.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "State it plainly once. Keep a hedge only where you would defend the doubt."
+   }
+  ],
+  "check": "Each remaining hedge names a real exception.",
+  "symptoms": "So many hedges I can't tell what the writer thinks. The claim is buried under maybes."
+ },
+ {
+  "id": "support.no-context",
+  "level": "idea",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "A reported event stands alone, with nothing connecting it to what happened elsewhere or before.",
+  "not_this": "The piece is deliberately close and personal, and context would dilute it.",
+  "diagnosis": "“{quote}” stands alone; the reader cannot see how it fits a larger pattern.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add one sentence that sets it against what happened elsewhere or before."
+   }
+  ],
+  "check": "",
+  "symptoms": "I don't know how this fits anything larger. The event floats alone, with no background."
+ },
+ {
+  "id": "support.no-counterargument",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "A claim is made as if no reasonable reader could disagree, where an obvious objection exists.",
+  "not_this": "The objection is answered in the next section, or a personal essay states a feeling, not a position.",
+  "diagnosis": "“{quote}” ignores the objection a thoughtful reader will raise.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Name the strongest objection in one sentence, then answer it."
+   },
+   {
+    "kind": "recast",
+    "text": "If the objection wins, narrow the claim until it holds."
+   }
+  ],
+  "check": "The claim survives its best objection.",
+  "symptoms": "It ignores the obvious objection. Nobody who disagrees is answered."
+ },
+ {
+  "id": "support.no-turn",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A personal essay tells its story and moves on, never rising from the particular to what it means beyond itself.",
+  "not_this": "A vignette that deliberately lets the image carry the meaning.",
+  "diagnosis": "After “{quote}”, the story ends without turning toward what it means.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add a turn: a paragraph that rises from this story to what it shows about something larger."
+   }
+  ],
+  "check": "A reader can apply the essay to their own life.",
+  "symptoms": "The story never becomes about anything bigger. It tells what happened but never what it means beyond itself."
+ },
+ {
+  "id": "support.overclaim",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "The text uses an absolute (always, never, all, proves) or credits one incident or person with more than its evidence covers.",
+  "not_this": "Overstatement whose tone makes it plain. Do not fire with support.hedged-claim.",
+  "diagnosis": "“{quote}” claims more than the evidence on the page supports.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Scale the claim to what you can show, and name what remains uncertain."
+   },
+   {
+    "kind": "add",
+    "text": "If you mean the absolute, add the evidence that earns it."
+   }
+  ],
+  "check": "Every claim matches its evidence.",
+  "symptoms": "It claims far more than it shows. 'Always', 'every', 'proves': too strong for the evidence."
+ },
+ {
+  "id": "support.strawman",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay"
+  ],
+  "trigger": "The block argues against a view held by 'many people', 'some' or 'critics', and names no holder or version of it.",
+  "not_this": "A view the piece quoted or attributed in an earlier block.",
+  "diagnosis": "“{quote}” argues with a view nobody in particular holds, so the reader cannot judge the reply.",
+  "moves": [
+   {
+    "kind": "specify",
+    "text": "Name one real holder of the view, or quote one version of it."
+   },
+   {
+    "kind": "recast",
+    "text": "If it is a common assumption, state it in its strongest form first."
+   }
+  ],
+  "check": "",
+  "symptoms": "It argues with vague opponents who aren't named. Who actually says this?"
+ },
+ {
+  "id": "support.undefined-term",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "The claim turns on a contested value word (freedom, authentic, natural, democracy) used without a stated sense.",
+  "not_this": "A term defined earlier, or a lyric essay using the word for its resonance.",
+  "diagnosis": "“{quote}” rests on a word readers use in different senses, and the block does not say which.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add one clause that says which sense you mean, or what the word excludes."
+   }
+  ],
+  "check": "",
+  "symptoms": "A key word is never defined. A loaded word doing all the work."
+ },
+ {
+  "id": "support.unearned-emotion",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The text asks for more feeling than it has earned: gushing, tearjerker conventions, or the writer's own emotion vented at the reader.",
+  "not_this": "Intense feeling that the events on the page have already built.",
+  "diagnosis": "“{quote}” asks for more feeling than the page has earned, so the reader pulls back.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Underplay it: state the event plainly and let the reader supply the feeling."
+   },
+   {
+    "kind": "cut",
+    "text": "Cut the emotional words and keep the concrete detail that caused them."
+   }
+  ],
+  "check": "The feeling comes from what happened, not from adjectives.",
+  "symptoms": "It's gushing, and I pull away. More emotion than the page has earned."
+ },
+ {
+  "id": "support.verdict-imposed",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The narrator tells the reader what to conclude about a person or event instead of giving the detail that would lead there.",
+  "not_this": "An essay whose job is to argue the conclusion, with the evidence already given.",
+  "diagnosis": "“{quote}” hands the reader a verdict instead of the evidence that would lead them to it.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Replace the verdict with the detail or action that made you reach it."
+   }
+  ],
+  "check": "A reader reaches the conclusion without being told.",
+  "symptoms": "I'm told what to think without being shown why. The narrator hands me a verdict."
+ },
+ {
+  "id": "voice.adult-view-absent",
+  "level": "line",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "memoir"
+  ],
+  "trigger": "A memoir passage narrates a child's feeling in a child's terms, and the writer's present view appears nowhere in it.",
+  "not_this": "The pure child's view is the effect, or the piece is fiction.",
+  "diagnosis": "“{quote}” keeps to the child's view; the adult telling it has no way in.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Let one word the adult would choose, such as a note of irony, sit inside the child's feeling."
+   }
+  ],
+  "check": "",
+  "symptoms": "Only the child's view; the grown-up writer never lets me see more. I want the adult's perspective on what the child didn't understand."
+ },
+ {
+  "id": "voice.author-intrudes",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "The author's own opinions, voice or explanations interrupt the story, or a first-person line sounds like the author rather than the character.",
+  "not_this": "An omniscient narrator whose personality is part of the design.",
+  "diagnosis": "In “{quote}”, the author is talking, and the story steps back.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the intrusion, or give the thought to a character who would have it."
+   }
+  ],
+  "check": "The reader hears the story, not the author.",
+  "symptoms": "The author steps in with their own opinions. Someone outside the story is talking."
+ },
+ {
+  "id": "voice.borrowed-style",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A passage imitates the mannerisms of a recognisable writer, out of step with the rest of the piece.",
+  "not_this": "Deliberate pastiche.",
+  "diagnosis": "“{quote}” sounds like another writer, not like the rest of your piece.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Rewrite it in the voice the rest of the piece uses."
+   }
+  ],
+  "check": "",
+  "symptoms": "It sounds like an imitation of a famous writer. Someone else's style."
+ },
+ {
+  "id": "voice.hostile-you",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction",
+   "memoir"
+  ],
+  "trigger": "The text addresses the reader as 'you' in a harsh, judging or mocking tone.",
+  "not_this": "",
+  "diagnosis": "“{quote}” points its judgment at the reader, who may turn away.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Include yourself: criticize 'us', not 'you'."
+   }
+  ],
+  "check": "",
+  "symptoms": "It attacks me, the reader. The 'you' is hostile and preachy."
+ },
+ {
+  "id": "voice.institutional-tone",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay",
+   "creative-nonfiction"
+  ],
+  "trigger": "Prose sounds like an institution: stilted vocabulary, long introductory clauses, indirect syntax.",
+  "not_this": "A report whose readers expect that register.",
+  "diagnosis": "“{quote}” sounds like an institution talking, not a person.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Say it the way you would explain it to a friend: subject first, plain verb."
+   }
+  ],
+  "check": "",
+  "symptoms": "It sounds like a bureaucratic notice, not a person. Official language hiding a simple point."
+ },
+ {
+  "id": "voice.irony-dodges-feeling",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "On painful material, a joke or ironic aside arrives just where the feeling would.",
+  "not_this": "The humour carries the pain visibly underneath.",
+  "diagnosis": "At “{quote}”, the joke steps in just where the feeling would come.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Keep the joke, but let one plain sentence show the fear underneath it."
+   }
+  ],
+  "check": "",
+  "symptoms": "Every painful moment gets a joke. The humour hides the hurt."
+ },
+ {
+  "id": "voice.memoir-mind-reading",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction",
+   "essay"
+  ],
+  "trigger": "Nonfiction states another real person's thoughts, feelings or exact words, or a sensory detail, that the writer could not know or verify.",
+  "not_this": "The source told the writer, and the text attributes it.",
+  "diagnosis": "“{quote}” claims to know what the writer could not know.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Mark it as your guess or memory: 'I think', 'she must have', 'as I remember it'."
+   },
+   {
+    "kind": "recast",
+    "text": "Or write the moment from observable behaviour only."
+   }
+  ],
+  "check": "A reader can tell how you know each thing you claim.",
+  "symptoms": "How could the writer know what that person was thinking? A memoir claims someone else's private thoughts."
+ },
+ {
+  "id": "voice.mirror-cliche",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir"
+  ],
+  "trigger": "A first-person narrator describes their own appearance by looking in a mirror.",
+  "not_this": "",
+  "diagnosis": "“{quote}” uses the mirror to describe the narrator, a device readers know well.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Let another character remark on it, or let the narrator think about a change in it."
+   }
+  ],
+  "check": "",
+  "symptoms": "The narrator describes themselves in a mirror. The old mirror trick."
+ },
+ {
+  "id": "voice.narrator-self-serving",
+  "level": "idea",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "creative-nonfiction",
+   "essay",
+   "fiction"
+  ],
+  "trigger": "A first-person narrator praises, pities or excuses themselves, or judges their younger self with grandiose wisdom or harshness.",
+  "not_this": "A deliberately unreliable narrator whom the text signals as such.",
+  "diagnosis": "“{quote}” shows the narrator shaping how we see them, and the reader starts to distrust them.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Let an action or another person's words show the quality, instead of the narrator's claim."
+   },
+   {
+    "kind": "recast",
+    "text": "Scale the judgment down: say what you did, and let the reader weigh it."
+   }
+  ],
+  "check": "The reader trusts the narrator more at the end of the paragraph.",
+  "symptoms": "The narrator keeps praising themselves and I stop trusting them. Self-justifying narration."
+ },
+ {
+  "id": "voice.older-narrator-intrudes",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "memoir",
+   "fiction"
+  ],
+  "trigger": "An older, wiser narrator's comment interrupts the younger self's story mid-moment.",
+  "not_this": "The comment changes the reader's understanding in a way the scene cannot.",
+  "diagnosis": "“{quote}” breaks into the younger self's moment with hindsight it does not need yet.",
+  "moves": [
+   {
+    "kind": "move",
+    "text": "Move the hindsight to after the moment, or cut it."
+   }
+  ],
+  "check": "",
+  "symptoms": "The adult narrator interrupts the child's moment to explain it. Hindsight breaks the scene."
+ },
+ {
+  "id": "voice.past-perfect-missing",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "In past-tense narration, an earlier event is told in simple past so it reads as happening now, or a flashback keeps piling up 'had'.",
+  "not_this": "A long flashback that has already switched to simple past after a few past-perfect verbs.",
+  "diagnosis": "“{quote}” blurs whether this happened now or before.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Use the past perfect to enter the earlier time, then settle into simple past."
+   }
+  ],
+  "check": "",
+  "symptoms": "I can't tell what happened earlier from what's happening now. The earlier events read as present."
+ },
+ {
+  "id": "voice.person-slip",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir"
+  ],
+  "trigger": "The narration moves between first and third person, or between 'you' and 'I', without a marked reason.",
+  "not_this": "A deliberate, marked shift of narrator.",
+  "diagnosis": "At “{quote}”, the narrating person changes without a reason the reader can see.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Keep the person of the narration constant through the passage."
+   }
+  ],
+  "check": "",
+  "symptoms": "It switches between 'I' and 'she' for the same person. The narrating voice changes person."
+ },
+ {
+  "id": "voice.persona-slip",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir"
+  ],
+  "trigger": "A narrator with a distinct persona, such as a child, uses words or notices details that persona would not.",
+  "not_this": "An adult narrator remembering childhood, framed as such.",
+  "diagnosis": "“{quote}” is a word or observation this narrator would not have.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Use the words, and the details, this narrator would actually notice."
+   }
+  ],
+  "check": "",
+  "symptoms": "The narrator suddenly uses words they wouldn't know. The child's voice sounds like an adult's."
+ },
+ {
+  "id": "voice.pov-slip",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "In a passage held to one viewpoint, the text reports what that character could not see, know or think, or slips into another character's mind.",
+  "not_this": "An involved-author or omniscient narration that moves between minds on purpose, with control.",
+  "diagnosis": "“{quote}” reports what the viewpoint character could not know or perceive.",
+  "moves": [
+   {
+    "kind": "cut",
+    "text": "Cut the slip, or show it through what the viewpoint character can observe."
+   },
+   {
+    "kind": "recast",
+    "text": "In first person, mark it as the narrator's guess: 'she seemed', 'I thought she'."
+   }
+  ],
+  "check": "Every sentence could come from inside the one viewpoint.",
+  "symptoms": "We suddenly know what another character is thinking. The viewpoint slips into someone else's head."
+ },
+ {
+  "id": "voice.tense-choice",
+  "level": "structure",
+  "type": "opportunity",
+  "scope": "window",
+  "genre": [
+   "fiction",
+   "memoir",
+   "creative-nonfiction"
+  ],
+  "trigger": "A moment of shock or immediacy is told in the same distanced past tense as everything around it.",
+  "not_this": "The distance is the point, as in retrospective narration.",
+  "diagnosis": "The moment at “{quote}” is told at the same distance as everything else.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Try the moment in present tense, to put the reader inside it."
+   }
+  ],
+  "check": "",
+  "symptoms": "The shocking moment is told at the same calm distance as everything else. It would land harder if it felt immediate."
+ },
+ {
+  "id": "voice.tense-slip",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "The verb tense shifts within a passage without a marker or a reason, or a past practice is described in the present tense.",
+  "not_this": "General truths in the present, or a marked switch that has a reason.",
+  "diagnosis": "At “{quote}”, the tense shifts, and the reader loses track of when things happen.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Make the tense consistent, or mark the switch with a time marker or a break."
+   }
+  ],
+  "check": "Each tense change has a reason the reader can feel.",
+  "symptoms": "The tense keeps jumping between past and present. Inconsistent tenses."
+ },
+ {
+  "id": "voice.they-i-blur",
+  "level": "structure",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "essay"
+  ],
+  "trigger": "The block reports another's view and the writer's own in consecutive sentences, with no word marking where one ends.",
+  "not_this": "Free indirect style used on purpose in a narrative essay.",
+  "diagnosis": "At “{quote}”, a reader cannot tell whether this is your view or the one you report.",
+  "moves": [
+   {
+    "kind": "add",
+    "text": "Add one marker at the switch, such as 'But I think' or 'On this view'."
+   }
+  ],
+  "check": "Each sentence is plainly theirs or yours.",
+  "symptoms": "I can't tell which views are the writer's and which they're reporting. Other people's arguments and the writer's own blur together."
+ },
+ {
+  "id": "voice.tone-mismatch",
+  "level": "line",
+  "type": "fault",
+  "scope": "window",
+  "genre": [
+   "genre-agnostic"
+  ],
+  "trigger": "A word, verb, register or ending strikes a tone at odds with the material or with the rest of the piece.",
+  "not_this": "A deliberate tonal clash, such as comic relief the piece sets up.",
+  "diagnosis": "The tone of “{quote}” works against the material it carries.",
+  "moves": [
+   {
+    "kind": "recast",
+    "text": "Name the tone you want in one word, then choose the words that produce it."
+   }
+  ],
+  "check": "",
+  "symptoms": "The tone doesn't fit the material. The voice jars against what's happening."
+ }
+]
