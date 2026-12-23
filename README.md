@@ -9,6 +9,7 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Reads like a stranger.** For each paragraph, it says in one or two sentences what a reader takes from it.
 - **Points at your words.** Each note quotes the exact words it is about, and the editor marks them.
 - **Names one edit.** A note says what the words do to a reader, then names one edit to try first. The edit comes from a bank of 170 craft cards.
+- **Shows both lines after an edit.** Coach a paragraph again after you changed it, and the panel shows what a reader took from it before the edit, below what a reader takes now.
 - **Shows what each part tells a reader, if you ask.** One short line for each part of the whole note, so that you can compare it with what you meant.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
 - **Never writes your prose.** A code check refuses any note that gives you a replacement sentence. The words stay yours.
@@ -26,6 +27,42 @@ You need a language model server. If you have none, install [Ollama](https://oll
 To coach a whole note, run **Coach this note**. It skips any paragraph it has already coached and not changed since, so you can run it again after you edit. **Stop** ends a run at once. A paragraph that is hidden is not coached. At the end, the panel says how many were left out and why.
 
 ![Hovering a marked phrase, going to it from the panel, and rewriting it: the note turns into "Rewritten".](https://raw.githubusercontent.com/micahchoo/writing-better/0.2.0/docs/rewrite.gif)
+
+## Before and after your edit
+
+You changed a paragraph because a reader took the wrong thing from it. Did the change help? Coach the paragraph again. The panel then shows two lines: **Now**, and below it **Before the edit**. You know what you meant, so you decide which line is nearer to it. The plugin does not say which is better.
+
+- **An edit sends nothing.** Until you coach again, the line of the older text stays, and the panel says **Read before the text changed**.
+- **A difference is not proof.** A model can read one text in two ways. It also gets the paragraph before this one, so a change there can change the line. We did not measure how large such differences are. To see it for your model, coach a paragraph again without a change: the new line takes the place of the last one, and **Undo** and **Bring back** in the **More** menu change between the two.
+- **If another model gave the older line, the panel names that model.**
+- **The older line is from the last reading before your last edit,** not from the first one.
+
+The plugin shows an older line only if the older words show that it is the same paragraph. Two things must be true:
+
+- At least eight words in a row of the older text are still there, and half of the words of the shorter text are in the longer one.
+- No other paragraph in the note has six words in a row in common with it, at the older reading and now.
+
+The place in the note does not count, because you can write another paragraph where one was. In doubt, the plugin shows no older line. It does so often: see the table.
+
+| What you did | What stands below the new line |
+| --- | --- |
+| You changed some words, or added sentences | The older line, if eight words in a row are left. |
+| You wrote the paragraph anew | None. |
+| You moved the paragraph and changed it a little | The older line. |
+| You joined two coached paragraphs | Both older lines, but none for a paragraph of fewer than eight words. |
+| You split a paragraph | The older line below one of the halves, or below none. |
+| Your paragraphs follow one pattern, as the days of a diary often do | Mostly none. A line that is shown can, rarely, be from another day. |
+| You changed only a comment | No new older line, because a reader gets the same text. |
+| You put a new comment in the paragraph, or changed one | None, also not the ones that were there before. |
+| The last reading was made with version 0.6.0 or earlier | None. Coach the paragraph once with this version before you edit it. |
+
+In Chinese and Japanese, 13 letters in a row count as eight words, and in Thai, Lao, Khmer and Burmese 33. So after three small changes in a short Chinese paragraph you often see no older line.
+
+**An older line can tell what you have since cut or hidden.** The plugin drops it only for a comment in the same paragraph, and only when you coach that paragraph again. If you cut a sentence, or put it in a comment in another place, the older line stays. Then remove it yourself.
+
+To remove an older line, point at the paragraph's group and choose the **×** beside **Before the edit**. You cannot undo this. The older reading itself stays in the plugin's files for up to 30 days, so that **Undo** can bring it back: see **Privacy and network use**.
+
+This works for paragraphs. When you read the whole piece again, the new lines replace the older ones, as before.
 
 ## Read the whole piece
 
@@ -106,6 +143,7 @@ If a sync tool copies your vault, the plugin joins the writing notes of all your
 - Notes made on each computer stay. If you coached one paragraph on two computers, both readings are there.
 - A note that you dismissed, cleared or replaced on one computer goes on the others too. An undo also counts on all of them.
 - When you rename a file or a folder in Obsidian, the writing notes that another computer made under the old name go to the new name. If a new file takes the old name, each of the two keeps its own.
+- The line from before an edit goes to the other computers too, and so does its removal. But the line comes back if another computer, before it knows of the removal, renames the note or coaches the same paragraph again without a change. Remove it again.
 - The server address and the model name are shared too. For each of them, the last change counts. The API key stays on each computer.
 - What was removed on another computer has no **Undo** bar here. Use **Bring back** in the **More** menu.
 - While Obsidian is open, notes from another computer appear in less than a minute after the sync tool brings the file.
@@ -121,6 +159,10 @@ Give the sync tool time to finish before you continue on another computer. If tw
 ### If one computer still has 0.3.0
 
 Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
+
+### If one computer still has 0.6.0
+
+Version 0.6.0 opens the same data. It shows only the new line, and it keeps the older one for the computers with this version. A reading that you make in 0.6.0 has no older line.
 
 ### If one computer still has 0.4.0 or 0.5.0
 
@@ -154,7 +196,7 @@ To start again with no notes, turn the plugin off, then delete `data.json` and t
 | ↑ and ↓ in the panel | Move between notes. |
 | Enter / Delete in the panel | Go to the words / dismiss the note. |
 | Ctrl+Z (Cmd+Z on a Mac) in the panel | Bring back what you last dismissed, cleared or replaced in this note. |
-| Coach again (↻ on a group) | Coaches that one paragraph afresh. |
+| Coach again (↻ on a group) | Coaches that one paragraph afresh. If you changed it, the older line stays below the new one. |
 
 You can give hotkeys to **Go to the next writing note** and **Go to the previous writing note**.
 
@@ -194,6 +236,9 @@ If a sync tool copies the plugin's folder to other computers, install 0.5.0 on t
 - The plugin sends text only to the model that is named in the settings, also when the server has only one other model.
 - Ollama can offer cloud models. These do not run on your computer: Ollama sends your text on. The plugin knows a cloud model only by its name, and marks each name with "cloud" in it. If you copied a cloud model to a name without that word, the plugin cannot tell.
 - The writing notes, with the paragraph each one is about, and the lines on what each part tells a reader, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
+- With each paragraph that you coach, the plugin keeps the name of the model, and if another paragraph in the note was like it. If you coached it again after an edit, it also keeps the line from before the edit with its date and its model: at most three such lines, for as long as the new reading stays. It does not keep your older words with them.
+- Your older words themselves are kept as before: in the readings that you replaced or removed, for up to 30 days, so that you can bring them back. The older reader's line is kept there too. This is also true when you put words in a comment. **×** beside **Before the edit** does not remove those readings.
+- What you remove can stay longer in the `notes-….jsonl` files, until the plugin writes them anew. It does that when Obsidian starts and there are eight of them, or when they hold something that is past its 30 days. To remove all of it at once, see the end of **If a file is damaged**.
 - The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
 - The API key is not in these files. Obsidian keeps it on this device.
 

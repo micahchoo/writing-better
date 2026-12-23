@@ -9,6 +9,7 @@
 
 import { BadReply, Stopped } from './llm';
 import type { Message } from './llm';
+import { wordsOf } from './locate';
 import { hash } from './merge';
 import { costOf, countWords, holdsPhrase } from './piece';
 import type { Piece, Unit } from './piece';
@@ -114,8 +115,7 @@ const bare = (label: unknown) => (typeof label === 'string' ? label.replace(/[^\
 const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Do two parts say much the same, as a chorus does that comes back? Then they can have the same line. */
 function areAlike(a: Unit, b: Unit): boolean {
-  const wordsOf = (u: Unit) => new Set(u.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-  const [one, two] = [wordsOf(a), wordsOf(b)];
+  const [one, two] = [new Set(wordsOf(a.text)), new Set(wordsOf(b.text))];
   return [...one].filter((w) => two.has(w)).length >= Math.max(one.size, two.size) * 0.95;
 }
 

@@ -300,6 +300,17 @@ test('Stop works while the server is checked, and nothing is sent after it', asy
   expect(asked).toEqual([]);
 });
 
+test('read, changed at its beginning, read again with the button: one request, and the older line with the model that said it', async () => {
+  const { pc, plugin, asked } = await atServer(async () => models('m', 'other'));
+  plugin.settings.model = 'm';
+  await plugin.askAgain(B);
+  pc.put('N.md', `${A}\n\nHe said it twice. ${B}`);
+  plugin.settings.model = 'other';
+  await plugin.askAgain(B);
+  const [c, ...more] = plugin.store.byPath['N.md'];
+  expect([asked.length, more.length, c.paragraph, c.by, c.was.map((l: { says: string; by: string }) => [l.says, l.by])]).toEqual([2, 0, `He said it twice. ${B}`, 'other', [['S', 'm']]]);
+});
+
 test('the only model is another one: no text goes to it before the person takes it, then the coaching that was asked for goes on, once', async () => {
   const { plugin, asked } = await atServer(async () => models('my-cloud:latest'));
   await plugin.askAgain(A);

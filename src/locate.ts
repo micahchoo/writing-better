@@ -27,7 +27,32 @@ interface Anchored {
 /** Share of words two texts must have in common to be one paragraph, edited. */
 const SAME_PARAGRAPH = 0.3;
 
-export const wordsOf = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+/** So many words in a row do not stand in two paragraphs by chance. */
+export const LONG_ENOUGH = 8;
+
+/** Scripts that put no space between words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]+/u;
+const PARTS = new RegExp(`${UNSPACED.source}|(?:(?!${UNSPACED.source})[\\p{L}\\p{M}\\p{N}'\u200C\u200D])+`, 'gu');
+
+/** Each two letters that stand side by side. One letter changed leaves the others as they were, and one alone stands in every text. */
+function pairsOf(run: string): string[] {
+  const letters = Array.from(run);
+  return letters.length < 2 ? letters : letters.slice(1).map((c, i) => `${letters[i]}${c}`);
+}
+
+/**
+ * The words of a text, to compare it with another. A vowel sign or another
+ * mark is a part of its word. Where no space shows the words, pairs of letters
+ * stand for them.
+ */
+export function wordsOf(s: string): string[] {
+  const text = s.toLowerCase();
+  if (!UNSPACED.test(text)) return text.match(/[\p{L}\p{M}\p{N}'\u200C\u200D]+/gu) ?? [];
+  return (text.match(PARTS) ?? []).flatMap((part) => (UNSPACED.test(part) ? pairsOf(part) : [part]));
+}
+
+/** In twelfths of a word: a word has about one and a half letters in Chinese, and about four in Thai. */
+export const weightOf = (word: string): number => (/[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(word) ? 3 : UNSPACED.test(word) ? 8 : 12);
 
 /** Every place `phrase` starts in `text`, from `from` up to `to`. The slice stops a search that finds nothing from running on to the end. */
 function starts(text: string, phrase: string, from: number, to: number): number[] {
@@ -59,10 +84,12 @@ class Located {
   readonly places = new Map<string, number[]>();
   private readonly ends: { head: number; tail: number };
   private became = new Map<string, Place | null>();
+  private wholes = new Map<string, Place | null>();
   private shared = new Map<string, Uint32Array>();
   private spans = new WeakMap<Anchored, Span | null>();
   private split: { paragraphs: Paragraph[]; sizes: number[]; holding: Map<string, number[]> } | null = null;
   readonly words = new Map<string, Set<string>>();
+  private bodyFrom: number | undefined;
 
   constructor(public doc: string, private readonly known: Known) {
     this.ends = sharedEnds(known.doc, doc);
@@ -128,6 +155,43 @@ class Located {
       this.became.set(was, found);
     }
     return found;
+  }
+
+  whole(was: string): Place | null {
+    let found = this.wholes.get(was);
+    if (found === undefined) {
+      found = this.wholeOf(was);
+      this.wholes.set(was, found);
+    }
+    return found;
+  }
+
+  private wholeOf(was: string): Place | null {
+    const places = this.placesOf(was);
+    const [first] = places;
+    if (first === undefined || !was) return this.paragraph(was);
+    const own = places.find((at) => this.isWhole(at, at + was.length));
+    if (own !== undefined) return { text: was, from: own };
+    // A sentence was added to it. Or it is a few words that also stand in another one.
+    const longer = wordsOf(was).length >= LONG_ENOUGH ? this.holding(first) : this.closest(was);
+    return longer ? { text: longer.text, from: longer.from } : { text: was, from: first };
+  }
+
+  /** Is this a paragraph from its first letter to its last? True only when the lines beside it show it. They are read for each key, and the note is not split for it. */
+  private isWhole(from: number, to: number): boolean {
+    const { doc } = this;
+    const lineTo = (end: number) => doc.slice(doc.lastIndexOf('\n', end - 1) + 1, end);
+    if (from > 0 && (doc[from - 1] !== '\n' || (from > 1 && lineTo(from - 1).trim() && !this.isAfterProperties(from)))) return false;
+    if (to === doc.length) return true;
+    if (doc[to] !== '\n') return false;
+    const end = doc.indexOf('\n', to + 1);
+    return !doc.slice(to + 1, end < 0 ? doc.length : end).trim();
+  }
+
+  /** Read once for a text: while the block is open, the search goes to the end of the note. */
+  private isAfterProperties(at: number): boolean {
+    this.bodyFrom ??= /^---[ \t]*\n(?:[^]*?\n)??---[ \t]*\n/.exec(this.doc)?.[0].length ?? 0;
+    return this.bodyFrom === at;
   }
 
   /** For each paragraph, how many words it shares with `was`. */
@@ -242,6 +306,12 @@ export const anchor = (note: Anchored, doc: string): Span | null => located(doc)
  * still there, else the one sharing the most words with it, if enough do.
  */
 export const currentParagraph = (doc: string, was: string): Place | null => located(doc).paragraph(was);
+
+/**
+ * The same, but always the whole paragraph as it stands now. `currentParagraph`
+ * gives the old words also when a sentence was added before or after them.
+ */
+export const wholeParagraph = (doc: string, was: string): Place | null => located(doc).whole(was);
 
 /** The text of the prose paragraph that holds this offset. */
 export const paragraphHolding = (doc: string, offset: number): string | null => located(doc).holding(offset)?.text ?? null;

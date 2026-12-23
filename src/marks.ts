@@ -3,7 +3,7 @@
 // No import from "obsidian" or CodeMirror, so it runs under a test.
 
 import type { Level } from './cards';
-import { anchor, currentParagraph } from './locate';
+import { anchor, currentParagraph, wholeParagraph } from './locate';
 import { noteState } from './store';
 import type { Coaching, NoteState, PieceRecord, StoredNote } from './store';
 
@@ -62,8 +62,9 @@ export function stepTo<T extends { from: number }>(marks: T[], cursor: number, d
 export function groupStatus(g: Group): string {
   const open = g.notes.filter((n) => n.state === 'open').length;
   if (g.from === null) return 'This paragraph is no longer in the note.';
-  if (open) return `${open} ${open === 1 ? 'note' : 'notes'}`;
+  if (open) return `${open} ${open === 1 ? 'note' : 'notes'}${g.isChanged ? '. Read before the text changed.' : ''}`;
   if (g.notes.length) return g.notes.length === 1 ? 'You rewrote the words of its note.' : `You rewrote the words of all ${g.notes.length} notes.`;
+  if (g.isChanged) return 'Read before the text changed.';
   return g.coaching.emptied ? 'No notes left.' : 'Reads well. Nothing to note.';
 }
 
@@ -73,6 +74,8 @@ export interface Group {
   coaching: Coaching;
   /** Where its paragraph starts now; null when the paragraph is gone. */
   from: number | null;
+  /** Its paragraph does not read as it did when it was coached. */
+  isChanged: boolean;
   notes: { note: StoredNote; state: NoteState }[];
 }
 
@@ -85,7 +88,8 @@ export function groupsFor(coachings: Coaching[], doc: string): Group[] {
   const groups = coachings.filter((c) => !c.piece).map((coaching) => {
     const notes = coaching.notes.map((note) => ({ note, state: noteState(note, doc), at: anchor(note, doc)?.from ?? Infinity }));
     notes.sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at);
-    return { coaching, from: currentParagraph(doc, coaching.paragraph)?.from ?? null, notes: notes.map(({ note, state }) => ({ note, state })) };
+    const now = wholeParagraph(doc, coaching.paragraph);
+    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: notes.map(({ note, state }) => ({ note, state })) };
   });
   return groups.sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
 }

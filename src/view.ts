@@ -68,6 +68,8 @@ export interface PanelHost {
   dismissReading(key: string): void;
   /** Go to one of its parts. */
   revealPart(reading: Whole, part: number): void;
+  /** Take away the lines that were read before the last edit of this Coaching's paragraph. */
+  forgetBefore(key: string): void;
   askAgain(paragraph: string): void;
   stop(): void;
   clearDone(): void;
@@ -123,6 +125,7 @@ export class NotesView extends ItemView {
   private pieceButton: HTMLButtonElement | null = null;
   private pieceLine: HTMLElement | null = null;
   private sentButton: HTMLElement | null = null;
+  private hintEl: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
   /** What each group last drew, by its Coaching: two computers can each have coached one paragraph. A redraw that would draw the same is skipped. */
   private drawn = new Map<string, { key: string; el: HTMLElement }>();
@@ -175,6 +178,7 @@ export class NotesView extends ItemView {
     this.pieceLine = this.pieceEl.createDiv({ cls: 'wb-piece-line' });
     this.sentButton = this.pieceEl.createEl('button', { cls: 'wb-piece-sent', text: 'Show the text that goes' });
     this.sentButton.addEventListener('click', () => this.host.showSent());
+    this.hintEl = root.createDiv({ cls: 'wb-before-hint is-hidden', text: 'Which line is nearer to what you meant? The model can read one text in two ways, so a difference does not prove that your edit made it.' });
     this.listEl = root.createDiv({ cls: 'wb-list', attr: { tabindex: '-1' } });
     this.listEl.addEventListener('keydown', (e) => this.onKey(e));
     root.addEventListener('keydown', (e) => {
@@ -310,11 +314,15 @@ export class NotesView extends ItemView {
     const path = cur?.path ?? null;
     if (cur && cur.text === null) {
       // Being read: keep what stands, unless it is another note's.
-      if (path !== this.drawnPath) this.emptyList(root, path);
+      if (path !== this.drawnPath) {
+        this.emptyList(root, path);
+        this.hintEl?.addClass('is-hidden');
+      }
       return;
     }
     const groups = cur && cur.text !== null ? groupsFor(cur.coachings, cur.text) : [];
     const wholes = cur && cur.text !== null ? wholesFor(cur.coachings) : [];
+    this.hintEl?.toggleClass('is-hidden', !groups.some((g) => g.coaching.was?.length));
     if (!groups.length && !wholes.length) {
       if (path === this.drawnPath && root.firstElementChild?.hasClass('wb-empty')) return;
       const refocus = this.keepFocus(root);
@@ -339,7 +347,7 @@ export class NotesView extends ItemView {
         const isHere = partsNow(w.piece.parts, cur?.text ?? '').map((at) => at !== null);
         return { coaching: w, key: JSON.stringify([isChanged, isHere]), draw: () => this.drawWhole(w, isChanged, isHere) };
       }),
-      ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
+      ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
     ];
     const els = items.map(({ coaching, key, draw }) => {
       const id = coachingKey(coaching);
@@ -432,6 +440,8 @@ export class NotesView extends ItemView {
     const { group, head } = this.startGroup(para);
     group.toggleClass('is-gone', g.from === null);
     const words = head.createDiv({ cls: 'wb-group-words' });
+    const was = g.coaching.was ?? [];
+    if (was.length) words.createDiv({ cls: 'wb-when', text: g.isChanged ? 'Last read' : 'Now' });
     // 0.1.0 kept no Sayback; the paragraph's opening says which one it is.
     if (g.coaching.sayback) words.createDiv({ cls: 'wb-sayback', text: g.coaching.sayback });
     else words.createDiv({ cls: 'wb-sayback is-opening', text: `${para.split(/\s+/).slice(0, 10).join(' ')}…` });
@@ -445,9 +455,27 @@ export class NotesView extends ItemView {
       again.addEventListener('click', () => this.host.askAgain(para));
     }
 
+    if (was.length) this.drawBefore(words, g);
+
     const body = group.createDiv({ cls: 'wb-group-body' });
     for (const { note: n, state } of g.notes) this.drawNote(body, n, state);
     return group;
+  }
+
+  /** The older lines, under the new one. No word on which is better: the writer knows what was meant. */
+  private drawBefore(parent: HTMLElement, { coaching, isChanged }: Group): void {
+    const was = coaching.was ?? [];
+    const before = parent.createDiv({ cls: 'wb-before' });
+    const head = before.createDiv({ cls: 'wb-before-head' });
+    head.createDiv({ cls: 'wb-when', text: isChanged ? 'Read before that' : 'Before the edit' });
+    const x = head.createEl('button', { cls: 'wb-before-remove clickable-icon', attr: { 'aria-label': 'Remove what was read before the edit. You cannot undo this' } });
+    setIcon(x, 'x');
+    x.addEventListener('click', () => this.host.forgetBefore(coachingKey(coaching)));
+    for (const l of was) {
+      const line = before.createDiv({ cls: 'wb-before-line', text: l.says, attr: { title: `Read ${new Date(l.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` } });
+      // Another reader, so not only the text is another one.
+      if (l.by !== coaching.by) line.createDiv({ cls: 'wb-group-meta', text: `Read by another model: ${l.by ?? 'unknown'}` });
+    }
   }
 
   private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone'): void {

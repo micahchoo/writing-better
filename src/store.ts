@@ -23,9 +23,10 @@
 // anything: `stamp` in merge.ts compares the store before an act with the one
 // after. No import from "obsidian".
 
+import type { EarlierLine } from './before';
 import type { CoachNote } from './coach';
 import type { Level } from './cards';
-import { anchor, currentParagraph, paragraphHolding, wordsOf } from './locate';
+import { anchor, currentParagraph, paragraphHolding, wholeParagraph, wordsOf } from './locate';
 import { REMOVAL_LIMIT, coachingKey, hash, isMarked, isStamp } from './merge';
 import type { Skipped } from './piece';
 
@@ -75,6 +76,14 @@ export interface Coaching extends Stamped {
   stray?: boolean;
   /** The last move away from its path that was known when it came there. */
   after?: string;
+  /** The model that read it. Absent before 0.7.0, as are the next three. */
+  by?: string;
+  /** No other paragraph of the note had a row of words in common with it then: see before.ts. */
+  isAlone?: boolean;
+  /** The writer removed its line from below a newer one. */
+  isForgotten?: boolean;
+  /** What a reader took from it before its last edit, oldest first. */
+  was?: EarlierLine[];
 }
 
 export interface Outcome extends Stamped {
@@ -237,7 +246,7 @@ function withPath(store: NoteStore, path: string, next: Coaching[], logged: Outc
  * again. All that one run replaces is one Removal.
  */
 export function putCoaching(store: NoteStore, path: string, doc: string, coaching: Coaching, at: number, run = at): NoteStore {
-  const target = currentParagraph(doc, coaching.paragraph)?.text ?? coaching.paragraph;
+  const target = wholeParagraph(doc, coaching.paragraph)?.text ?? coaching.paragraph;
   const lost: Coaching[] = [];
   const kept: Coaching[] = [];
   const left: StoredNote[] = [];
@@ -246,7 +255,7 @@ export function putCoaching(store: NoteStore, path: string, doc: string, coachin
       kept.push(c);
       continue;
     }
-    const same = c.paragraph === coaching.paragraph || currentParagraph(doc, c.paragraph)?.text === target;
+    const same = c.paragraph === coaching.paragraph || wholeParagraph(doc, c.paragraph)?.text === target;
     const replaced: StoredNote[] = [];
     const stay: StoredNote[] = [];
     for (const n of c.notes) {
@@ -285,6 +294,23 @@ export function dismissReading(store: NoteStore, path: string, key: string, doc:
   const all = coachingsFor(store, path);
   const lost = all.filter((c) => c.piece && coachingKey(c) === key);
   return lost.length ? remove(store, path, { how: 'dismissed' }, all.filter((c) => !lost.includes(c)), lost, doc, at) : store;
+}
+
+/** Take the lines from before the edit away for good, also where an undo would find them. The older Coachings stay for their undo, but give no such line again. */
+export function forgetBefore(store: NoteStore, path: string, key: string): NoteStore {
+  const here = store.byPath[path] ?? [];
+  const keys = new Set(here.find((c) => coachingKey(c) === key)?.was?.map((l) => l.key));
+  if (!keys.size) return store;
+  const isIt = (c: Coaching) => keys.has(coachingKey(c));
+  const isIn = (c: Coaching) => c.was?.some((l) => keys.has(l.key)) ?? false;
+  const less = (list: Coaching[]) => list.map((c) => {
+    if (!isIn(c) && !isIt(c)) return c;
+    const { was, ...rest } = c;
+    const others = was?.filter((l) => !keys.has(l.key)) ?? [];
+    return { ...rest, ...(others.length ? { was: others } : {}), ...(isIt(c) ? { isForgotten: true } : {}) };
+  });
+  const removals = store.removals.map((r) => (r.path === path && r.coachings.some((c) => isIn(c) || isIt(c)) ? { ...r, coachings: less(r.coachings) } : r));
+  return { ...store, byPath: { ...store.byPath, [path]: less(here) }, removals };
 }
 
 /** The Coaching with these notes in place of its own. */
@@ -781,7 +807,7 @@ export function readStore(raw: unknown): Loaded {
   const object = (v: unknown) => (v === undefined ? {} : sound(v, isObject(v)) as Record<string, unknown> | null) ?? {};
   const list = (v: unknown) => (v === undefined ? [] : sound(v, Array.isArray(v)) as unknown[] | null) ?? [];
   const notes = (v: unknown) => list(v).filter((n): n is StoredNote => sound(n, isNote(n)) !== null);
-  const coachings = (v: unknown) => list(v).filter((c): c is Coaching => sound(c, isObject(c) && typeof c.paragraph === 'string' && Array.isArray(c.notes)) !== null).map((c) => ({ ...c, notes: notes(c.notes) }));
+  const coachings = (v: unknown) => list(v).filter((c): c is Coaching => sound(c, isObject(c) && typeof c.paragraph === 'string' && Array.isArray(c.notes)) !== null).map((c) => ({ ...c, notes: notes(c.notes), ...(c.was === undefined ? {} : { was: list(c.was).filter((l): l is EarlierLine => sound(l, isObject(l) && typeof l.says === 'string' && typeof l.key === 'string' && typeof l.at === 'number') !== null) }) }));
 
   const from = object(raw);
   sound(raw, !isObject(raw) || raw.byPath !== undefined);

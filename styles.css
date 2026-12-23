@@ -92,6 +92,16 @@ body {
 .wb-group-words { flex: 1; min-width: 0; }
 .wb-sayback { color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.45; text-wrap: pretty; }
 .wb-sayback.is-opening { font-style: italic; color: var(--text-faint); }
+.wb-when { color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); }
+.wb-before { margin-top: var(--size-4-2); padding-left: var(--size-4-2); border-left: 2px solid var(--background-modifier-border); }
+.wb-group.is-folded .wb-before { display: none; }
+.wb-before-head { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-1); }
+.wb-before-remove { flex: none; opacity: 0; }
+.wb-group-head:hover .wb-before-remove, .wb-before-remove:focus-visible { opacity: 1; }
+.wb-before-line { color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; }
+.wb-before-line + .wb-before-line { margin-top: var(--size-4-1); }
+.wb-before-hint { margin: var(--size-4-3) var(--size-4-3) var(--size-4-2); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; }
+.wb-before-hint.is-hidden { display: none; }
 .wb-group-meta { margin-top: 2px; color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .wb-fold, .wb-again { flex: none; }
 .wb-fold svg { transition: transform 150ms ease-out; }

@@ -109,13 +109,16 @@ describe('a line that cannot be trusted is not shown', () => {
     expect(says(await read(server(only('Of the ladder', '...'))))[11]).toBeNull();
   });
   test('a chorus that comes back six times can have the same line each time, also with a word changed; the proof that all was read is the code', async () => {
-    const chorus = (last: string) => `Oh carry me over the water, carry me home to the light, the boats are asleep in the harbour, and nobody sails here ${last}. I counted the lamps on the seawall, and one of them told me go home. Sing it again for the tide, sing for the ones who are waiting, and the ones who have gone from my side.`;
-    const doc = Array.from({ length: 6 }, (_, i) => `${part(i)}\n\n${chorus(i === 5 ? 'alone' : 'tonight')}`).join('\n\n');
-    const s = server((h) => ({ ...h, parts: h.parts.map((p) => (p.says === 'Of the undefined' ? { ...p, says: 'The singer asks to go home' } : p)) }));
-    const heard = says(await read(s, doc));
-    expect(heard.filter((l) => l === 'The singer asks to go home').length).toBe(6);
-    expect(heard).not.toContain(null);
-    expect(s.log.length).toBe(requestsFor(pieceOf(doc)));
+    const english = (last: string) => `Oh carry me over the water, carry me home to the light, the boats are asleep in the harbour, and nobody sails here ${last}. I counted the lamps on the seawall, and one of them told me go home. Sing it again for the tide, sing for the ones who are waiting, and the ones who have gone from my side.`;
+    const chinese = (last: string) => `带我渡过这片海水，带我回到有灯的地方，港湾里的小船都已经睡着，${last === 'alone' ? '今天' : '今夜'}再没有人在这里扬帆。我数着堤岸上的一盏盏灯，其中有一盏叫我快些回家。再为潮水唱一遍这首歌，为那些还在等待的人歌唱，也为那些离开我身边的人歌唱。`;
+    for (const chorus of [english, chinese]) {
+      const doc = Array.from({ length: 6 }, (_, i) => `${part(i)}\n\n${chorus(i === 5 ? 'alone' : 'tonight')}`).join('\n\n');
+      const s = server((h) => ({ ...h, parts: h.parts.map((p) => (p.says === 'Of the undefined' ? { ...p, says: 'The singer asks to go home' } : p)) }));
+      const heard = says(await read(s, doc));
+      expect(heard.filter((l) => l === 'The singer asks to go home').length).toBe(6);
+      expect(heard).not.toContain(null);
+      expect(s.log.length).toBe(requestsFor(pieceOf(doc)));
+    }
   });
   test('two parts can have the same line', async () => {
     expect(says(await read(server(only('Of the ladder', 'Of the kettle')))).filter((l) => l === 'Of the kettle').length).toBe(2);

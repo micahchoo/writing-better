@@ -9,9 +9,10 @@ import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import type { Card, Family } from './cards';
 import { coachParagraph } from './coach';
 import type { CoachData, CoachPorts, Stage } from './coach';
+import { withBefore } from './before';
 import { cardFinder } from './finder';
 import { highlightExtension } from './highlight';
-import { anchor, currentParagraph } from './locate';
+import { anchor, wholeParagraph } from './locate';
 import { hash, removalKey } from './merge';
 import { describeSkipped, openingOf, partsNow, pieceOf } from './piece';
 import type { Piece } from './piece';
@@ -33,7 +34,7 @@ import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
 import { SentText } from './sent-text';
 import type { ToSend } from './sent-text';
-import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, dismissReading, followMoves, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import { notCoached, notSent, unclearText } from './unclear-text';
@@ -185,6 +186,7 @@ export default class WritingBetterPlugin extends Plugin {
       showSent: () => void this.showSent(),
       dismissReading: (key) => void this.change((path, text) => dismissReading(this.store, path, key, text, Date.now())),
       revealPart: (reading, part) => void this.revealPart(reading, part),
+      forgetBefore: (key) => void this.change((path) => forgetBefore(this.store, path, key)),
       askAgain: (paragraph) => void this.askAgain(paragraph),
       stop: () => this.stop(),
       clearDone: () => void this.clearDone(),
@@ -658,7 +660,7 @@ export default class WritingBetterPlugin extends Plugin {
   private async coachAgain(file: TFile, before: string[], also = ''): Promise<void> {
     const text = await this.textOf(file);
     if (text === null) return void new Notice(NOT_READY);
-    const now = new Set(before.map((was) => currentParagraph(text, was)?.from));
+    const now = new Set(before.map((was) => wholeParagraph(text, was)?.from));
     const ps = paragraphs(text).filter((p) => now.has(p.from));
     if (!ps.length) return void new Notice('That paragraph is no longer in the note.');
     const sent = sentIn(text);
@@ -732,7 +734,8 @@ export default class WritingBetterPlugin extends Plugin {
           done++;
           this.setRun({ done });
           // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
-          await this.update(putCoaching(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now, run));
+          const coaching = withBefore(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes, by: cfg.model });
+          await this.update(putCoaching(this.store, file.path, text, coaching, now, run));
         }
       },
       sum: (ending) => {

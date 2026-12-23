@@ -1,27 +1,26 @@
-See what a reader takes from each part of your whole note.
+See what a reader took from a paragraph before your edit, and what a reader takes now.
 
-- **Read the whole piece** is a new button in the Writing notes panel, and a new command. You get one short line for each part of the note: what it tells a reader. Compare the lines with what you meant. Choose a line to go to its part. If the tense changes part of the way and stays changed, or the narrator goes from “I” to “we” or “you”, the panel shows where.
-- **It sends the text of the whole note to your server.** Coaching a paragraph sends only that paragraph and the one before it. Before you press the button, the panel says how many words go, to which model and address, and in how many requests. **Show the text that goes** opens exactly that text, before anything is sent.
-- **What is hidden in Obsidian, or is not prose, is not sent.** That is properties, comments, code, formulas, tables, quotes, footnotes, pictures, addresses of links, and HTML with the text in it. The panel says how many were left out, and how many words that is. If it is not clear what a mark hides, for example a comment that is not closed, the text after it is not sent, and the panel names the line and the mark. In doubt, the plugin leaves text out, so it can also leave out some of your prose.
-- **Coaching a paragraph no longer sends the comments in it.** Version 0.5.0 and earlier sent `%%comments%%` and `<!-- comments -->` with the paragraph. A paragraph that is in a comment, or that can be in one, is not coached. When you coach a whole note, the panel says how many were left out and why.
-- **If you change the server address, the model or the API key, work that is under way ends at once.** Before, a coaching of a whole note went on with the old one to its end.
-- **A note can have about 10,000 English words.** If it is longer, the panel tells you the limit, and nothing is sent. A note under 150 words is not read either.
-- **A server that cuts your text is noticed.** Some servers drop the beginning of a long text and say nothing. The plugin now sends small requests with a code that the model must repeat. If the model cannot, the plugin shows nothing and tells you what to do.
-- **The button that deleted the old embedding model is gone.** Version 0.4.0 and earlier downloaded that model, about 244 MB, and this version does not need it. To delete safely when a file is a link, the plugin had to use direct access to all files on your computer. It no longer has that access, so it deletes nothing there. If the files are still there, the panel and the settings name them, with their size and folder, and **Open folder** shows the folder. You can delete them yourself. Look first: the folder can hold files of yours, or be a link.
-- **Stop now works while the model writes,** also when you coach a paragraph. Before, it waited for the answer. An answer that comes later is not used. Your server may work on it a little longer.
+- **Coach a paragraph again after you changed it, and the panel shows two lines:** what a reader takes from it now, and below that what a reader took before the edit. You decide which one is nearer to what you meant. The plugin gives no score, and does not say that a text got better.
+- **If you changed the text and did not coach it again, the panel says so.** It shows “Read before the text changed”. Version 0.6.0 went on to say “Reads well. Nothing to note.” about the new text, which nobody had read.
+- **A paragraph that you made longer is the same paragraph.** In 0.6.0, if you added a sentence and coached again, the older reading stayed in the panel as if it were of another paragraph. If the sentence was at the beginning, **Coach this paragraph again** said that the paragraph is no longer in the note. Now the new reading replaces the older one, and **Undo** brings it back.
+- **Text in Hindi, Marathi, Malayalam, Kannada, Arabic with vowel signs, Chinese, Japanese and Thai is compared better.** Version 0.6.0 cut Hindi words at each vowel sign, so it could take one paragraph for another. In Chinese and Japanese, it could lose a paragraph after a few small changes.
+- **You can remove the older line** with the × beside it. There is no undo for that.
 
-What it does not do:
+Nothing more is sent than before. An edit sends nothing, and the older line and the older text do not go to the model.
 
-- **It does not look for problems in the whole piece.** We built that first: notes on the order of the parts, on a beginning and an end that do not match, and on points made twice. We tested it on invented pieces with one known fault or none, in two rounds, against a simple request to the same model. In the first round it found 6 of 14 faults, and the simple request 10. We changed it. In the second round it found 13 of 15, and the simple request 11. But it also gave a false note on 2 of 9 good pieces, and the simple request on none. Our rule, written down before, was that it must not be worse in either. So it is not in this version.
-- **A line can be wrong.** A judge that did not know where the lines came from read 364 of them, and found a mistake in 27. The judge also found all 54 lines that we had put at a wrong part to test it.
-- **The change of tense or narrator is a hint only.** Two of the 24 test pieces had such a change as their fault, and the plugin found one of them. It cannot find a change from “I” to “he” or “she”. In one good piece, it showed a change that was made for a reason.
-- **It can still miss hidden text in unusual notes.** We made random notes that mix and nest all these forms, much more than people do, and compared the plugin with what Obsidian itself hides. In the last test, 6 of 4,000 such notes still let hidden words through, 33 words in all. When you coach a paragraph, 2 of the 4,000 let part of a comment through. In 1,000 more ordinary notes, none did. Text after “100%%” is not in these numbers: only the editor shows it as a comment, and the plugin reads it. If a note holds something private, look at **Show the text that goes** first.
-- We do not know if the lines help a writer. We did not test that.
+What to know:
 
-These tests used a small Claude model as the reader, and Claude models wrote and judged the pieces. We did not test with a model that runs on your computer. Expect other results there.
+- **A difference between the two lines does not prove that your edit made it.** A model can read one text in two ways. We did not measure how much, so the panel tells you this and says nothing about the two lines.
+- **The plugin shows an older line only if the older words show that it is the same paragraph.** Eight words in a row must be left, and no other paragraph in the note may be like it. We tried this with random edits on invented texts in nine languages. None of about 81,000 older lines stood below a wrong paragraph. The price is that lines are missing. Of the older lines that could stand there, 20 of 100 were missing in English prose, 24 to 38 in Hindi, Marathi, Malayalam, Kannada, Arabic and Japanese, and 45 in Chinese and Thai. In diaries where each day follows one pattern, almost all were missing, and in other runs 2 of 137 that were shown were wrong. Many of these edits were large, such as a split. The README has a table.
+- **The first comparison needs a reading made with this version.** Coach a paragraph once before you edit it.
+- **What is kept:** the older line, its date and the name of the model, at most three for a paragraph. Not your older words.
+- **An older line can tell what you have since cut or hidden.** If you put a new comment in the paragraph and coach it again, the older line is not shown. If you only cut the words, or put the comment in another place, it is. The × removes it from the panel. The older reading stays in the plugin's files for up to 30 days, so that **Undo** can bring it back.
+- If you use two computers, a line that you removed can come back in two cases. The README names them.
+- This is for paragraphs, not for **Read the whole piece**.
+- We do not know if the two lines help a writer. We did not test that, and we tested with a stand-in for the language model, not with a real one.
 
-Your writing notes and settings load as before. Version 0.5.0 can still open them. In place of a reading, it shows a line that says that it needs 0.6.0, and it puts a tick beside the first paragraph of that note.
+Your writing notes and settings load as before. Version 0.6.0 can still open them and keeps the older lines, but does not show them.
 
-Tested in Obsidian 1.16 on Linux with a stand-in for the language model server. Not tested on Windows and macOS.
+Tested in Obsidian 1.16 on Linux. Not tested on Windows and macOS.
 
 Needs Obsidian 1.13 on desktop and a language model server with an OpenAI-compatible API, such as Ollama, with a context of 4096 tokens or more.
