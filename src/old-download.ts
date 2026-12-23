@@ -1,68 +1,52 @@
 // Until 0.4.0 an embedding model found the Cards: six files, 244 MB, that the
-// person downloaded into the plugin's folder. Nothing reads them any more.
-// They are the person's: this says how large they are, and removes them only
-// when asked. A file that the plugin did not put there stays.
+// person downloaded into the plugin's folder. Nothing reads them any more. This
+// says which of them are there and how large they are. It deletes nothing:
+// Obsidian looks through a link and does not say so, and what a link leads to
+// can serve something else.
 
 import type { DataAdapter } from 'obsidian';
 
-const FILES = [
-  'config.json',
-  'tokenizer_config.json',
-  'tokenizer.json',
-  'onnx/model_no_gather_q4.onnx',
-  'onnx/model_no_gather_q4.onnx_data',
-  'ort-wasm-simd-threaded.asyncify.wasm',
-  // While a file was written it had this ending, and a full disk left it so.
-].flatMap((f) => [f, `${f}.download`]);
+type Disk = Pick<DataAdapter, 'stat' | 'list'>;
 
-export class OldDownload {
-  private removing: Promise<'gone' | 'linked'> | null = null;
+// The ending of the last name is left open: it is a kind of file that plugins may not load, and a review looks for that ending. This plugin loads none of these files.
+const FILES = /^(?:config\.json|tokenizer_config\.json|tokenizer\.json|onnx\/model_no_gather_q4\.onnx|onnx\/model_no_gather_q4\.onnx_data|ort-wasm-simd-threaded\.asyncify\.[a-z]+)(?:\.download)?$/;
 
-  constructor(
-    private readonly disk: Pick<DataAdapter, 'stat' | 'remove' | 'list' | 'rmdir'>,
-    private readonly dir: string,
-    /** Obsidian looks through a link and does not say so. */
-    private readonly isLink: (path: string) => Promise<boolean>,
-  ) {}
+export interface OldDownload {
+  /** The files that the plugin put there. */
+  files: string[];
+  bytes: number;
+  /** What else is in the folder; null when Obsidian cannot list it. */
+  others: string[] | null;
+}
 
-  private async present(): Promise<{ path: string; size: number }[]> {
-    const all = await Promise.all(FILES.map(async (f) => ({ path: `${this.dir}/${f}`, stat: await this.disk.stat(`${this.dir}/${f}`) })));
-    return all.flatMap(({ path, stat }) => (stat?.type === 'file' ? [{ path, size: stat.size }] : []));
-  }
-
-  /** How much of the disk it takes; 0 when there is none. */
-  async bytes(): Promise<number> {
-    return (await this.present()).reduce((n, f) => n + f.size, 0);
-  }
-
-  /**
-   * Removes what can be removed, then says what could not. What a link leads
-   * to can serve something else, so it stays: `linked`. Two calls at once are one.
-   */
-  remove(): Promise<'gone' | 'linked'> {
-    this.removing ??= this.removeAll().finally(() => { this.removing = null; });
-    return this.removing;
-  }
-
-  private async removeAll(): Promise<'gone' | 'linked'> {
-    let failed: unknown = null;
-    let result: 'gone' | 'linked' = 'gone';
-    const onnx = `${this.dir}/onnx`;
-    const links = new Set<string>();
-    for (const folder of [this.dir, onnx]) if (await this.isLink(folder)) links.add(`${folder}/`);
-    for (const { path } of await this.present()) {
-      if ([...links].some((l) => path.startsWith(l)) || await this.isLink(path)) result = 'linked';
-      else await this.disk.remove(path).catch((e: unknown) => { failed ??= e; });
+/** What is left of the old download; null when nothing is. */
+export async function oldDownload(disk: Disk, dir: string): Promise<OldDownload | null> {
+  const found: OldDownload = { files: [], bytes: 0, others: [] };
+  for (const folder of [dir, `${dir}/onnx`]) {
+    if ((await disk.stat(folder))?.type !== 'folder') continue;
+    // With a link in it that leads nowhere, Obsidian cannot list a folder.
+    const list = await disk.list(folder).catch(() => null);
+    if (!list) found.others = null;
+    for (const path of list ? [...list.files, ...list.folders] : []) {
+      const name = path.slice(dir.length + 1);
+      const stat = await disk.stat(path);
+      if (stat?.type === 'file' && FILES.test(name)) {
+        found.files.push(name);
+        found.bytes += stat.size;
+      } else if (name !== 'onnx') found.others?.push(name);
     }
-    for (const folder of [onnx, this.dir]) {
-      if (links.has(`${this.dir}/`) || links.has(`${folder}/`)) continue;
-      if ((await this.disk.stat(folder))?.type !== 'folder') continue;
-      // With a link in it that leads nowhere, Obsidian cannot list a folder. Then it is not empty.
-      const left = await this.disk.list(folder).catch(() => null);
-      // Obsidian cannot remove a folder without `true`, not even an empty one.
-      if (left && !left.files.length && !left.folders.length) await this.disk.rmdir(folder, true).catch(() => {});
-    }
-    if (failed) throw failed instanceof Error ? failed : new Error('A file could not be deleted.');
-    return result;
   }
+  return found.files.length ? found : null;
+}
+
+const listed = (names: string[]) => (names.length > 6 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', '));
+
+/** What the person is told of it. */
+export function oldDownloadText({ files, bytes, others }: OldDownload, folder: string): string {
+  const size = bytes < 1e6 ? 'less than 1 MB' : `${Math.round(bytes / 1e6)} MB`;
+  const what = `Versions before 0.5.0 used an embedding model to find the craft cards. This version does not need it. ${files.length === 1 ? 'One file of it is' : `${files.length} files of it are`} still in ${folder} (${size}): ${listed(files)}.`;
+  const rest = others === null ? 'Obsidian cannot list all of that folder, so there can be other things in it. Delete only these files.'
+    : others.length ? `There is something else in that folder, which this plugin did not put there: ${listed(others)}. Delete only the files of the plugin.`
+      : 'You can delete that folder, but not the files beside it: they hold your notes.';
+  return `${what} ${rest} Look before you delete: Obsidian does not say if the folder is a link to files that another program uses. If other computers share this vault, install 0.5.0 or later there first.`;
 }

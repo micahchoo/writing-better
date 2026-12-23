@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { chatJson, checkServer, explainError, modelNote } from '../src/llm';
+import { BadReply, Stopped, chatJson, checkServer, explainError, modelNote } from '../src/llm';
 import type { Fetcher, LlmConfig } from '../src/llm';
 
 type Sent = { url: string; headers: Record<string, string>; body: Record<string, unknown> };
@@ -35,15 +35,15 @@ describe('chatJson', () => {
   });
   test('an HTTP error carries the status and the server’s words', async () => {
     const { fetcher } = server({ status: 404, text: 'model "m" not found' });
-    expect(chatJson(cfg(fetcher), [], SCHEMA, 10)).rejects.toThrow('HTTP 404: model "m" not found');
+    await expect(chatJson(cfg(fetcher), [], SCHEMA, 10)).rejects.toThrow('HTTP 404: model "m" not found');
   });
   test('an empty reply cut off by length says to raise the budget', async () => {
     const { fetcher } = server({ content: '', finish: 'length' });
-    expect(chatJson(cfg(fetcher), [], SCHEMA, 10)).rejects.toThrow('token budget');
+    await expect(chatJson(cfg(fetcher), [], SCHEMA, 10)).rejects.toThrow('token budget');
   });
   test('content that is not JSON is an error, not an empty answer', async () => {
     const { fetcher } = server({ content: 'Sure! Here is' });
-    expect(chatJson(cfg(fetcher), [], SCHEMA, 10)).rejects.toThrow('not JSON');
+    await expect(chatJson(cfg(fetcher), [], SCHEMA, 10)).rejects.toThrow('not JSON');
   });
 });
 
@@ -107,5 +107,29 @@ describe('checkServer', () => {
   test('says the server cannot be reached when the request throws', async () => {
     const r = await checkServer(cfg(async () => { throw new Error('net::ERR_CONNECTION_REFUSED'); }));
     expect(r).toEqual({ ok: false, problem: 'Can’t reach http://127.0.0.1:8088/v1/. Is the server running?' });
+  });
+});
+
+describe('Stop during a reply', () => {
+  test('it ends at once, and a late reply is not used', async () => {
+    let late = (_: { status: number; text: string }) => {};
+    const stop = new AbortController();
+    const reply = chatJson({ baseUrl: 'http://x/v1', model: 'm', fetcher: () => new Promise((done) => { late = done; }) }, [], {}, 10, stop.signal);
+    stop.abort();
+    await expect(reply).rejects.toBeInstanceOf(Stopped);
+    late({ status: 200, text: '{}' });
+  });
+  test('after a stop nothing is sent', async () => {
+    const stop = new AbortController();
+    stop.abort();
+    let sent = 0;
+    await expect(chatJson({ baseUrl: 'http://x/v1', model: 'm', fetcher: async () => { sent++; return { status: 200, text: '' }; } }, [], {}, 10, stop.signal)).rejects.toBeInstanceOf(Stopped);
+    expect(sent).toBe(0);
+  });
+  test('a request longer than the context: llama.cpp says so, and the person is told what to do', async () => {
+    const text = '{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it"}}';
+    const e = await chatJson({ baseUrl: 'http://x/v1', model: 'm', fetcher: async () => ({ status: 400, text }) }, [], {}, 10).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(BadReply);
+    expect(explainError((e as Error).message, { baseUrl: '', model: 'm' })).toContain('4096');
   });
 });

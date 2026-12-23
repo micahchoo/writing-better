@@ -5,7 +5,7 @@
 import type { Level } from './cards';
 import { anchor, currentParagraph } from './locate';
 import { noteState } from './store';
-import type { Coaching, NoteState, StoredNote } from './store';
+import type { Coaching, NoteState, PieceRecord, StoredNote } from './store';
 
 export interface Mark {
   id: string;
@@ -28,6 +28,7 @@ export function marksFor(coachings: Coaching[], doc: string, active: string | nu
   const marks: Mark[] = [];
   const badges: Badge[] = [];
   for (const c of coachings) {
+    if (c.piece) continue;
     let count = 0;
     for (const n of c.notes) {
       const at = anchor(n, doc);
@@ -81,7 +82,7 @@ export interface Group {
  * a line edit assumes the idea is settled), then done notes.
  */
 export function groupsFor(coachings: Coaching[], doc: string): Group[] {
-  const groups = coachings.map((coaching) => {
+  const groups = coachings.filter((c) => !c.piece).map((coaching) => {
     const notes = coaching.notes.map((note) => ({ note, state: noteState(note, doc), at: anchor(note, doc)?.from ?? Infinity }));
     notes.sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at);
     return { coaching, from: currentParagraph(doc, coaching.paragraph)?.from ?? null, notes: notes.map(({ note, state }) => ({ note, state })) };
@@ -92,8 +93,14 @@ export function groupsFor(coachings: Coaching[], doc: string): Group[] {
 /** The Coaching whose paragraph, as it stands now, holds `offset`. */
 export function coachingAt(coachings: Coaching[], doc: string, offset: number): Coaching | null {
   for (const c of coachings) {
+    if (c.piece) continue;
     const p = currentParagraph(doc, c.paragraph);
     if (p && offset >= p.from && offset <= p.from + p.text.length) return c;
   }
   return null;
 }
+
+export type Whole = Coaching & { piece: PieceRecord };
+
+/** The readings of the whole piece, the newest first: two computers can each have one. */
+export const wholesFor = (coachings: Coaching[]): Whole[] => coachings.filter((c): c is Whole => c.piece !== undefined).sort((a, b) => b.at - a.at);

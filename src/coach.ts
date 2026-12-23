@@ -7,6 +7,7 @@ import type { Card, Family, Level } from './cards';
 import type { Finder } from './finder';
 import { gate } from './gate';
 import type { DraftNote } from './gate';
+import { Stopped } from './llm';
 import type { Message } from './llm';
 import { NOTE_SYSTEM, noteSchema, noteUser, readSchema, readSystem, readUser, retryUser } from './prompts';
 
@@ -57,15 +58,8 @@ export type Stage = 'reading' | 'writing note';
 export interface RunControl {
   /** Called before each stage starts. */
   onStage?: (stage: Stage) => void;
-  /** Checked between calls: a call in flight finishes, the next one never starts. */
+  /** After it, no call starts. The port ends the one under way. */
   signal?: AbortSignal;
-}
-
-/** The error a stop raises, so the caller can tell it from a failure. */
-export class Stopped extends Error {
-  constructor() {
-    super('Stopped');
-  }
 }
 
 /** How many Cards the note-writer sees. Three won the note-quality test. */
@@ -90,7 +84,7 @@ function asDraft(v: unknown): DraftNote & { check: string } {
 export async function coachParagraph(
   ports: CoachPorts,
   data: CoachData,
-  input: { title: string; before: string; paragraph: string },
+  input: { title: string; before: string; paragraph: string; /** The same words where the paragraph stands, if they are there once. */ original?: (quote: string) => string | null },
   control: RunControl = {},
 ): Promise<Coached> {
   const step = (stage: Stage) => {
@@ -116,13 +110,15 @@ export async function coachParagraph(
       step('writing note');
       const raw = await ports.chat(messages, schema, NOTE_TOKENS);
       const draft = asDraft(raw);
-      const verdict = gate(draft, input.paragraph);
-      if (verdict.ok) {
-        out.notes.push({ ...draft, claim: claim.claim, family: claim.family, level: claim.level, offered });
+      const passed = gate(draft, input.paragraph);
+      const quote = !passed.ok || !input.original ? draft.quote : input.original(draft.quote);
+      const verdict = quote === null ? { ok: false as const, reason: `The quote "${draft.quote}" does not point at one place. Quote other words.` } : passed;
+      if (verdict.ok && quote !== null) {
+        out.notes.push({ ...draft, quote, claim: claim.claim, family: claim.family, level: claim.level, offered });
         reason = '';
         break;
       }
-      reason = verdict.reason;
+      reason = verdict.ok ? '' : verdict.reason;
       messages.push({ role: 'assistant', content: JSON.stringify(raw) }, { role: 'user', content: retryUser(reason) });
     }
     if (reason) out.dropped.push({ claim: claim.claim, reason });

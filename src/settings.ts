@@ -8,6 +8,8 @@
 
 import { PluginSettingTab } from 'obsidian';
 import type { App, Plugin, Setting, SettingDefinitionItem } from 'obsidian';
+import { oldDownloadText } from './old-download';
+import type { OldDownload } from './old-download';
 
 export interface WritingBetterSettings {
   /** OpenAI-compatible endpoint base URL. */
@@ -27,8 +29,9 @@ export interface SettingsHost extends Plugin {
   settings: WritingBetterSettings;
   saveSettings(): Promise<void>;
   /** The size of the download that 0.4.0 needed, if it is still here. */
-  oldBytes: number;
-  deleteOld(): Promise<void>;
+  old: OldDownload | null;
+  oldFolder(): string;
+  openOld(): void;
 }
 
 type ControlKey = 'baseUrl' | 'model' | 'apiKey';
@@ -46,7 +49,7 @@ export class WritingBetterSettingTab extends PluginSettingTab {
         items: [
           {
             name: 'Server address',
-            desc: 'A server with an OpenAI-compatible API, such as Ollama or llama.cpp. The paragraph you ask about is sent to this server.',
+            desc: 'A server with an OpenAI-compatible API, such as Ollama or llama.cpp. The paragraph you ask about, the one before it and the title are sent to this server, without comments. “Read the whole piece” sends the text of the whole note; the panel shows it to you first.',
             aliases: ['url', 'ollama', 'openai', 'endpoint'],
             control: {
               type: 'text',
@@ -73,16 +76,16 @@ export class WritingBetterSettingTab extends PluginSettingTab {
           },
         ],
       },
-      ...(this.host.oldBytes ? [{
+      ...(this.host.old ? [{
         type: 'group' as const,
         heading: 'Old download',
         items: [
           {
             name: 'Embedding model',
-            desc: `${megabytes(this.host.oldBytes)} in the plugin’s folder. Versions before 0.5.0 used it to find the craft cards. This version does not need it. If other computers share this vault, install 0.5.0 there first.`,
+            desc: oldDownloadText(this.host.old, this.host.oldFolder()),
             aliases: ['download', 'embeddings', 'embeddinggemma', 'space'],
             render: (setting: Setting) => {
-              setting.addButton((b) => b.setButtonText('Delete files').onClick(() => void this.host.deleteOld()));
+              setting.addButton((b) => b.setButtonText('Open folder').onClick(() => this.host.openOld()));
             },
           },
         ],
@@ -121,8 +124,7 @@ export class WritingBetterSettingTab extends PluginSettingTab {
 }
 
 /** A size as people read it. */
-export const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
-
+/** The plugin deletes none of it, so this says what the person can delete. */
 /** Pure: something the endpoint call can actually be made against. */
 export function isEndpoint(v: string): boolean {
   try {

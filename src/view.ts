@@ -13,9 +13,11 @@ import { ItemView, Menu, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import type { Level } from './cards';
 import { modelNote } from './llm';
-import { groupStatus, groupsFor } from './marks';
-import type { Group } from './marks';
+import { groupStatus, groupsFor, wholesFor } from './marks';
+import type { Group, Whole } from './marks';
 import { coachingKey } from './merge';
+import { changeIn } from './outline';
+import { describeSkipped, partsNow } from './piece';
 import { describeDone, describeRemoval, describeReturn, donePart } from './store';
 import type { Coaching, Removal, StoredNote } from './store';
 
@@ -23,18 +25,26 @@ export const VIEW_TYPE = 'writing-better-notes';
 
 export interface RunState {
   running: boolean;
-  stopping: boolean;
   /** What is happening now, or what the last run came to. */
   text: string;
   done: number;
   total: number;
 }
 
+/** What the button for the whole piece would do. */
+export interface PieceOffer {
+  canRead: boolean;
+  /** What is sent and to where, or why the piece cannot be read. */
+  line: string;
+  /** Names the prose as it is now. */
+  mark: string;
+}
+
 /** A row above the notes: something missing before coaching can work, or a file that needs the writer. */
 export interface Problem {
   label: string;
   detail: string;
-  action: 'choose' | 'recheck' | 'look' | 'hide' | 'deleteOld';
+  action: 'choose' | 'recheck' | 'look' | 'hide' | 'old';
   /** For `choose`: the models that the server has. */
   choices?: string[];
   /** The file it is about. */
@@ -50,12 +60,20 @@ export interface PanelHost {
   familyName(id: string): string;
   coachParagraph(): void;
   coachNote(): void;
+  /** Null while the note is read or opened. */
+  pieceOffer(): PieceOffer | null;
+  readPiece(): void;
+  /** Show all the text that `readPiece` would send. */
+  showSent(): void;
+  dismissReading(key: string): void;
+  /** Go to one of its parts. */
+  revealPart(reading: Whole, part: number): void;
   askAgain(paragraph: string): void;
   stop(): void;
   clearDone(): void;
   recheck(): void;
   useModel(name: string): void;
-  deleteOld(): void;
+  openOld(): void;
   keepOld(): void;
   /** Try the files of the saved notes again. */
   look(): void;
@@ -97,11 +115,14 @@ export class NotesView extends ItemView {
   private progressEl: HTMLElement | null = null;
   private progressText: HTMLElement | null = null;
   private progressFill: HTMLElement | null = null;
-  private stopButton: HTMLButtonElement | null = null;
   private statusEl: HTMLElement | null = null;
   private undoEl: HTMLElement | null = null;
   private undoText: HTMLElement | null = null;
   private setupEl: HTMLElement | null = null;
+  private pieceEl: HTMLElement | null = null;
+  private pieceButton: HTMLButtonElement | null = null;
+  private pieceLine: HTMLElement | null = null;
+  private sentButton: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
   /** What each group last drew, by its Coaching: two computers can each have coached one paragraph. A redraw that would draw the same is skipped. */
   private drawn = new Map<string, { key: string; el: HTMLElement }>();
@@ -135,8 +156,7 @@ export class NotesView extends ItemView {
     this.progressEl = head.createDiv({ cls: 'wb-progress' });
     const line = this.progressEl.createDiv({ cls: 'wb-progress-line' });
     this.progressText = line.createDiv({ cls: 'wb-progress-text' });
-    this.stopButton = line.createEl('button', { cls: 'wb-stop', text: 'Stop' });
-    this.stopButton.addEventListener('click', () => this.host.stop());
+    line.createEl('button', { cls: 'wb-stop', text: 'Stop' }).addEventListener('click', () => this.host.stop());
     this.progressFill = this.progressEl.createDiv({ cls: 'wb-progress-track' }).createDiv({ cls: 'wb-progress-fill' });
     this.statusEl = head.createDiv({ cls: 'wb-status' });
 
@@ -149,6 +169,12 @@ export class NotesView extends ItemView {
     hide.addEventListener('click', () => this.host.hideUndo());
 
     this.setupEl = root.createDiv({ cls: 'wb-setup' });
+    this.pieceEl = root.createDiv({ cls: 'wb-piece' });
+    this.pieceButton = this.pieceEl.createEl('button', { text: 'Read the whole piece' });
+    this.pieceButton.addEventListener('click', () => this.host.readPiece());
+    this.pieceLine = this.pieceEl.createDiv({ cls: 'wb-piece-line' });
+    this.sentButton = this.pieceEl.createEl('button', { cls: 'wb-piece-sent', text: 'Show the text that goes' });
+    this.sentButton.addEventListener('click', () => this.host.showSent());
     this.listEl = root.createDiv({ cls: 'wb-list', attr: { tabindex: '-1' } });
     this.listEl.addEventListener('keydown', (e) => this.onKey(e));
     root.addEventListener('keydown', (e) => {
@@ -169,9 +195,23 @@ export class NotesView extends ItemView {
     this.renderRun();
     this.renderUndo();
     this.renderSetup();
-    this.renderList(cur);
+    const offer = this.host.pieceOffer();
+    this.renderPiece(offer, cur?.coachings.some((c) => c.piece) ?? false);
+    this.renderList(cur, offer?.mark ?? '');
     this.markActive(this.host.active());
     this.markHere(this.here);
+  }
+
+  /** What would be sent stands beside the button before it is pressed. */
+  private renderPiece(offer: PieceOffer | null, wasRead: boolean): void {
+    this.pieceEl?.toggleClass('is-hidden', !offer);
+    if (!offer || !this.pieceButton) return;
+    this.pieceButton.disabled = !offer.canRead || this.host.run().running;
+    const name = wasRead ? 'Read the whole piece again' : 'Read the whole piece';
+    this.sentButton?.toggleClass('is-hidden', !offer.canRead);
+    if (this.pieceButton.getText() !== name) this.pieceButton.setText(name);
+    const line = `${offer.canRead && !wasRead ? 'Gives one line on what each part tells a reader. ' : ''}${offer.line}`;
+    if (this.pieceLine?.getText() !== line) this.pieceLine?.setText(line);
   }
 
   private moreMenu(): Menu {
@@ -212,10 +252,6 @@ export class NotesView extends ItemView {
     if (run.running) {
       this.progressText?.setText(run.text);
       this.progressFill?.setCssStyles({ width: `${run.total ? Math.round((100 * run.done) / run.total) : 0}%` });
-      if (this.stopButton) {
-        this.stopButton.disabled = run.stopping;
-        this.stopButton.setText(run.stopping ? 'Stopping…' : 'Stop');
-      }
     } else if (this.statusEl.getText() !== run.text) {
       this.statusEl.setText(run.text);
     }
@@ -258,9 +294,9 @@ export class NotesView extends ItemView {
         use.addEventListener('click', () => { if (list.value) this.host.useModel(list.value); });
         if (hadFocus) list.focus();
       }
-      if (p.action === 'deleteOld') {
-        row.createEl('button', { text: 'Delete files' }).addEventListener('click', () => this.host.deleteOld());
-        row.createEl('button', { text: 'Keep files' }).addEventListener('click', () => this.host.keepOld());
+      if (p.action === 'old') {
+        row.createEl('button', { text: 'Open folder' }).addEventListener('click', () => this.host.openOld());
+        row.createEl('button', { text: 'Hide' }).addEventListener('click', () => this.host.keepOld());
       }
       if (p.action === 'recheck') row.createEl('button', { text: 'Check again' }).addEventListener('click', () => this.host.recheck());
       if (p.action === 'look') row.createEl('button', { text: 'Check again' }).addEventListener('click', () => this.host.look());
@@ -268,7 +304,7 @@ export class NotesView extends ItemView {
     }
   }
 
-  private renderList(cur: ReturnType<PanelHost['current']>): void {
+  private renderList(cur: ReturnType<PanelHost['current']>, mark: string): void {
     const root = this.listEl;
     if (!root) return;
     const path = cur?.path ?? null;
@@ -278,7 +314,8 @@ export class NotesView extends ItemView {
       return;
     }
     const groups = cur && cur.text !== null ? groupsFor(cur.coachings, cur.text) : [];
-    if (!groups.length) {
+    const wholes = cur && cur.text !== null ? wholesFor(cur.coachings) : [];
+    if (!groups.length && !wholes.length) {
       if (path === this.drawnPath && root.firstElementChild?.hasClass('wb-empty')) return;
       const refocus = this.keepFocus(root);
       this.emptyList(root, path);
@@ -288,7 +325,7 @@ export class NotesView extends ItemView {
         empty.setText('Open a note to see its notes.');
         return;
       }
-      empty.createDiv({ text: 'Put your cursor in a paragraph, then choose Coach paragraph.' });
+      empty.createDiv({ text: 'Put your cursor in a paragraph, then choose Coach paragraph. To see what each part of the note tells a reader, read the whole piece.' });
       empty.createDiv({ text: 'The coach reads it as a stranger would, says what it noticed, and names one edit to try. It never rewrites your words.' });
       return;
     }
@@ -296,11 +333,18 @@ export class NotesView extends ItemView {
     const refocus = this.keepFocus(root);
     const stale = new Map(this.drawn);
     this.drawn.clear();
-    const els = groups.map((g) => {
-      const id = coachingKey(g.coaching);
-      const key = JSON.stringify([g.coaching.sayback, groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]);
+    const items = [
+      ...wholes.map((w) => {
+        const isChanged = w.piece.mark !== mark;
+        const isHere = partsNow(w.piece.parts, cur?.text ?? '').map((at) => at !== null);
+        return { coaching: w, key: JSON.stringify([isChanged, isHere]), draw: () => this.drawWhole(w, isChanged, isHere) };
+      }),
+      ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
+    ];
+    const els = items.map(({ coaching, key, draw }) => {
+      const id = coachingKey(coaching);
       const was = stale.get(id);
-      const el = was?.key === key ? was.el : this.drawGroup(g);
+      const el = was?.key === key ? was.el : draw();
       if (was?.el === el) stale.delete(id);
       this.drawn.set(id, { key, el });
       return el;
@@ -335,23 +379,58 @@ export class NotesView extends ItemView {
     };
   }
 
-  private drawGroup(g: Group): HTMLElement {
-    const para = g.coaching.paragraph;
+  /** A group and its head with the button that folds it. `name` is remembered while it is folded. */
+  private startGroup(name: string): { group: HTMLElement; head: HTMLElement } {
     const group = createDiv({ cls: 'wb-group' });
-    group.dataset.paragraph = para;
-    group.toggleClass('is-folded', this.folded.has(para));
-    group.toggleClass('is-gone', g.from === null);
-
+    group.dataset.paragraph = name;
+    group.toggleClass('is-folded', this.folded.has(name));
     const head = group.createDiv({ cls: 'wb-group-head' });
-    const fold = head.createEl('button', { cls: 'wb-fold clickable-icon', attr: { 'aria-label': 'Fold', 'aria-expanded': String(!this.folded.has(para)) } });
+    const fold = head.createEl('button', { cls: 'wb-fold clickable-icon', attr: { 'aria-label': 'Fold', 'aria-expanded': String(!this.folded.has(name)) } });
     setIcon(fold, 'chevron-down');
     fold.addEventListener('click', () => {
-      const now = !this.folded.has(para);
-      if (now) this.folded.add(para);
-      else this.folded.delete(para);
+      const now = !this.folded.has(name);
+      if (now) this.folded.add(name);
+      else this.folded.delete(name);
       group.toggleClass('is-folded', now);
       fold.setAttr('aria-expanded', String(!now));
     });
+    return { group, head };
+  }
+
+  private drawWhole(reading: Whole, isChanged: boolean, isHere: boolean[]): HTMLElement {
+    const { piece, at } = reading;
+    const id = coachingKey(reading);
+    const { group, head } = this.startGroup(id);
+    group.addClass('is-whole');
+    const words = head.createDiv({ cls: 'wb-group-words' });
+    words.createDiv({ cls: 'wb-whole-title', text: 'What a reader took from each part' });
+    const when = new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const skipped = describeSkipped(piece.skipped);
+    words.createDiv({ cls: 'wb-group-meta', text: `${piece.words.toLocaleString('en')} words, read ${when}.${skipped ? ` Not read: ${skipped}.` : ''}${isChanged ? ' You changed the text since.' : ''}` });
+    const x = head.createEl('button', { cls: 'wb-again clickable-icon', attr: { 'aria-label': 'Remove this reading' } });
+    setIcon(x, 'x');
+    x.addEventListener('click', () => this.host.dismissReading(id));
+
+    const body = group.createDiv({ cls: 'wb-group-body' });
+    body.createDiv({ cls: 'wb-parts-hint', text: 'In the model’s words, and some can be wrong. Is it what you meant to say there? Choose a line to go to its part.' });
+    const change = changeIn(piece.parts);
+    const list = body.createEl('ol', { cls: 'wb-parts' });
+    for (const [i, p] of piece.parts.entries()) {
+      const item = list.createEl('li');
+      if (change?.part === i) item.createDiv({ cls: 'wb-change', text: change.key === 'tense' ? `From here in the ${change.after} tense. Up to here in the ${change.before} tense.` : `From here the narrator says “${change.after}”. Up to here “${change.before}”.` });
+      const line = item.createEl('button', { cls: 'wb-part', text: p.says ?? `Not read: “${p.opening}…”`, attr: { title: isHere[i] ? `${p.opening}…` : 'You changed the first words of this part' } });
+      line.toggleClass('is-unread', p.says === null);
+      line.toggleClass('is-changed', !isHere[i]);
+      line.disabled = !isHere[i];
+      line.addEventListener('click', () => this.host.revealPart(reading, i));
+    }
+    return group;
+  }
+
+  private drawGroup(g: Group): HTMLElement {
+    const para = g.coaching.paragraph;
+    const { group, head } = this.startGroup(para);
+    group.toggleClass('is-gone', g.from === null);
     const words = head.createDiv({ cls: 'wb-group-words' });
     // 0.1.0 kept no Sayback; the paragraph's opening says which one it is.
     if (g.coaching.sayback) words.createDiv({ cls: 'wb-sayback', text: g.coaching.sayback });

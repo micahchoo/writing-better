@@ -1,90 +1,52 @@
 import { expect, test } from 'bun:test';
-import { OldDownload } from '../src/old-download';
+import { oldDownload, oldDownloadText } from '../src/old-download';
 
 const DIR = '.obsidian/plugins/writing-better/model';
-const WHOLE = { 'config.json': 1765, 'tokenizer_config.json': 1156830, 'tokenizer.json': 20323312, 'onnx/model_no_gather_q4.onnx': 529476, 'onnx/model_no_gather_q4.onnx_data': 194628608, 'ort-wasm-simd-threaded.asyncify.wasm': 26861777 };
 
-/** Sizes in place of files. `locked` names files that cannot be removed. */
-function disk(files: Record<string, number>, locked: string[] = []) {
+/** Sizes in place of files. It has nothing that deletes. */
+function disk(files: Record<string, number>, unreadable = '') {
   const at = new Map(Object.entries(files).map(([p, n]) => [`${DIR}/${p}`, n]));
-  const folders = new Set([DIR, `${DIR}/onnx`].filter((f) => [...at.keys()].some((p) => p.startsWith(`${f}/`))));
+  const stat = (type: 'file' | 'folder', size: number) => ({ type, ctime: 0, mtime: 0, size });
+  const isFolder = (f: string) => [...at.keys()].some((p) => p.startsWith(`${f}/`));
   return {
-    at, folders,
-    stat: async (p: string) => (at.has(p) ? { type: 'file' as const, ctime: 0, mtime: 0, size: at.get(p) ?? 0 } : folders.has(p) ? { type: 'folder' as const, ctime: 0, mtime: 0, size: 0 } : null),
-    remove: async (p: string) => { if (locked.some((l) => p.endsWith(l))) throw new Error(`EBUSY: resource busy, unlink '${p}'`); if (!at.delete(p)) throw new Error('ENOENT'); },
-    list: async (f: string) => ({ files: [...at.keys()].filter((p) => p.startsWith(`${f}/`) && !p.slice(f.length + 1).includes('/')), folders: [...folders].filter((d) => d.startsWith(`${f}/`)) }),
-    // As Obsidian 1.16 does it: without `recursive` it refuses each folder; with it, all goes.
-    rmdir: async (f: string, recursive: boolean) => { if (!recursive) throw new Error('ERR_FS_EISDIR'); for (const p of [...at.keys()]) if (p.startsWith(`${f}/`)) at.delete(p); folders.delete(f); },
+    stat: async (p: string) => (at.has(p) ? stat('file', at.get(p) ?? 0) : isFolder(p) ? stat('folder', 0) : null),
+    list: async (f: string) => {
+      if (f === `${DIR}${unreadable}`) throw new Error('ENOENT');
+      const names = [...at.keys()].filter((p) => p.startsWith(`${f}/`)).map((p) => p.slice(f.length + 1));
+      return { files: names.filter((n) => !n.includes('/')).map((n) => `${f}/${n}`), folders: [...new Set(names.filter((n) => n.includes('/')).map((n) => `${f}/${n.split('/')[0]}`))] };
+    },
   };
 }
 
-const noLink = async () => false;
+const DATA = 'onnx/model_no_gather_q4.onnx_data';
+const WHOLE = { 'config.json': 5, 'tokenizer.json': 20e6, [DATA]: 200e6, 'ort-wasm-simd-threaded.asyncify.wasm': 23e6 };
 
-test('no download: nothing to say, nothing to delete', async () => {
-  const old = new OldDownload(disk({}), DIR, noLink);
-  expect(await old.bytes()).toBe(0);
-  await old.remove();
+test('no download, or only files of the person: nothing to say', async () => {
+  expect(await oldDownload(disk({}, '-'), DIR)).toBeNull();
+  expect(await oldDownload(disk({ 'my thesis.md': 4, 'onnx/other.onnx': 5, 'backup/tokenizer.json': 5 }, '-'), DIR)).toBeNull();
 });
 
-test('to look deletes nothing; to delete takes every file and the empty folders', async () => {
-  const d = disk(WHOLE);
-  const old = new OldDownload(d, DIR, noLink);
-  expect(await old.bytes()).toBe(243501768);
-  expect(d.at.size).toBe(6);
-  await old.remove();
-  expect([d.at.size, d.folders.size, await old.bytes()]).toEqual([0, 0, 0]);
+test('its own files are counted and named, also one that was half written', async () => {
+  expect(await oldDownload(disk(WHOLE, '-'), DIR)).toEqual({ files: ['config.json', 'tokenizer.json', 'ort-wasm-simd-threaded.asyncify.wasm', DATA], bytes: 243e6 + 5, others: [] });
+  expect(await oldDownload(disk({ [`${DATA}.download`]: 7 }, '-'), DIR)).toEqual({ files: [`${DATA}.download`], bytes: 7, others: [] });
 });
 
-test('a download that stopped half way counts and goes too', async () => {
-  const d = disk({ 'config.json': 1765, 'onnx/model_no_gather_q4.onnx_data.download': 5000 });
-  const old = new OldDownload(d, DIR, noLink);
-  expect(await old.bytes()).toBe(6765);
-  await old.remove();
-  expect(d.at.size).toBe(0);
+test('what else is in the folder is named, and not counted', async () => {
+  const found = await oldDownload(disk({ ...WHOLE, 'my thesis.md': 4, 'backup/b.zip': 9e6, 'onnx/mine.onnx': 5 }, '-'), DIR);
+  expect(found).toEqual({ files: expect.any(Array), bytes: 243e6 + 5, others: ['my thesis.md', 'backup', 'onnx/mine.onnx'] });
+  const text = oldDownloadText(found ?? { files: [], bytes: 0, others: [] }, DIR);
+  expect(text).toContain('my thesis.md, backup, onnx/mine.onnx. Delete only the files of the plugin.');
+  expect(text).not.toContain('You can delete that folder');
 });
 
-test('a file that the plugin did not bring stays, and its folder with it', async () => {
-  const d = disk({ ...WHOLE, 'onnx/mine.onnx': 7, 'notes.md': 3 });
-  const old = new OldDownload(d, DIR, noLink);
-  expect(await old.bytes()).toBe(243501768);
-  await old.remove();
-  expect([...d.at.keys()]).toEqual([`${DIR}/onnx/mine.onnx`, `${DIR}/notes.md`]);
-  expect(d.folders.size).toBe(2);
+test('a folder that cannot be listed does not hide the other one, and nobody says that it can go', async () => {
+  const found = await oldDownload(disk(WHOLE), DIR);
+  expect(found).toEqual({ files: [DATA], bytes: 200e6, others: null });
+  expect(oldDownloadText(found ?? { files: [], bytes: 0, others: [] }, DIR)).toContain('Delete only these files.');
 });
 
-test('one file is in use: the others go, and the reason is told', async () => {
-  const d = disk(WHOLE, ['.wasm']);
-  const old = new OldDownload(d, DIR, noLink);
-  await expect(old.remove()).rejects.toThrow('EBUSY');
-  expect(await old.bytes()).toBe(26861777);
-});
-
-test('two quick presses are one deletion', async () => {
-  const d = disk(WHOLE);
-  const old = new OldDownload(d, DIR, noLink);
-  await Promise.all([old.remove(), old.remove()]);
-  expect(d.at.size).toBe(0);
-});
-
-test('behind a link nothing is deleted, and it says so: the folder, a folder in it, one file', async () => {
-  for (const [link, left] of [['', 6], ['/onnx', 2], ['/tokenizer.json', 1]] as const) {
-    const d = disk(WHOLE);
-    const old = new OldDownload(d, DIR, async (p) => p === `${DIR}${link}`);
-    expect(await old.remove()).toBe('linked');
-    expect(d.at.size).toBe(left);
-    expect(d.folders.has(DIR)).toBe(true);
-  }
-});
-
-test('a link beside the files leads nowhere: Obsidian cannot list the folder, but the files went and nothing failed', async () => {
-  const d = { ...disk({ 'config.json': 1765 }), list: async () => { throw new Error('ENOENT'); } };
-  expect(await new OldDownload(d, DIR, noLink).remove()).toBe('gone');
-  expect([d.at.size, d.folders.has(DIR)]).toEqual([0, true]);
-});
-
-test('an empty folder behind a link stays', async () => {
-  const d = disk({ 'config.json': 1765 });
-  d.folders.add(`${DIR}/onnx`);
-  await new OldDownload(d, DIR, async (p) => p === `${DIR}/onnx`).remove();
-  expect(d.folders.has(`${DIR}/onnx`)).toBe(true);
+test('with nothing else in it, the folder can go, but look first', () => {
+  const text = oldDownloadText({ files: [DATA], bytes: 200e6, others: [] }, DIR);
+  expect(text).toContain(`One file of it is still in ${DIR} (200 MB): ${DATA}. You can delete that folder`);
+  expect(text).toContain('Look before you delete');
 });

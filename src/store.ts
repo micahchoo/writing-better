@@ -27,6 +27,7 @@ import type { CoachNote } from './coach';
 import type { Level } from './cards';
 import { anchor, currentParagraph, paragraphHolding, wordsOf } from './locate';
 import { REMOVAL_LIMIT, coachingKey, hash, isMarked, isStamp } from './merge';
+import type { Skipped } from './piece';
 
 /** When a record came to be and when it last changed: see merge.ts. */
 interface Stamped {
@@ -43,9 +44,21 @@ export interface StoredNote extends CoachNote, Stamped {
   home?: { in?: string; path?: string; after?: string };
 }
 
+/** What a reading of the whole piece keeps: what a reader took from each part. */
+export interface PieceRecord {
+  words: number;
+  /** What was not read, by kind. */
+  skipped: Partial<Record<Skipped, number>>;
+  /** The prose as it was read: see `Piece.mark`. */
+  mark: string;
+  /** `says` is null for a part that was not read. `opening`: its first words, to find it by. */
+  parts: { says: string | null; opening: string; person?: string; tense?: string }[];
+}
+
 export interface Coaching extends Stamped {
-  /** The paragraph as it read when it was coached. */
+  /** The paragraph as it read when it was coached. Empty for a reading of the whole piece. */
   paragraph: string;
+  piece?: PieceRecord;
   sayback: string;
   job: string;
   at: number;
@@ -229,6 +242,10 @@ export function putCoaching(store: NoteStore, path: string, doc: string, coachin
   const kept: Coaching[] = [];
   const left: StoredNote[] = [];
   for (const c of coachingsFor(store, path)) {
+    if (c.piece) {
+      kept.push(c);
+      continue;
+    }
     const same = c.paragraph === coaching.paragraph || currentParagraph(doc, c.paragraph)?.text === target;
     const replaced: StoredNote[] = [];
     const stay: StoredNote[] = [];
@@ -252,6 +269,22 @@ export function putCoaching(store: NoteStore, path: string, doc: string, coachin
   if (!lost.length) return withPath(store, path, next);
   const made = [{ paragraph: coaching.paragraph, at: coaching.at }];
   return remove(store, path, { how: 'replaced', made, run }, next, lost, doc, at);
+}
+
+/** Store a reading of the whole piece. It replaces the ones before it, as one Removal. */
+export function putReading(store: NoteStore, path: string, doc: string, reading: Coaching, at: number, run = at): NoteStore {
+  const all = coachingsFor(store, path);
+  const lost = all.filter((c) => c.piece);
+  const next = [...all.filter((c) => !c.piece), placed(reading, lastMove(store, path))];
+  if (!lost.length) return withPath(store, path, next);
+  return remove(store, path, { how: 'replaced', made: [{ paragraph: '', at: reading.at }], run }, next, lost, doc, at);
+}
+
+/** Take a reading of the whole piece away. */
+export function dismissReading(store: NoteStore, path: string, key: string, doc: string, at: number): NoteStore {
+  const all = coachingsFor(store, path);
+  const lost = all.filter((c) => c.piece && coachingKey(c) === key);
+  return lost.length ? remove(store, path, { how: 'dismissed' }, all.filter((c) => !lost.includes(c)), lost, doc, at) : store;
 }
 
 /** The Coaching with these notes in place of its own. */
@@ -289,7 +322,7 @@ export function dismiss(store: NoteStore, path: string, id: string, doc: string,
 }
 
 /** With no open note left, a Coaching has nothing to say once its paragraph is not there as it was coached. */
-const isSaid = (c: Coaching, doc: string) => !doc.includes(c.paragraph) && !c.notes.some((n) => anchor(n, doc));
+const isSaid = (c: Coaching, doc: string) => !c.piece && !doc.includes(c.paragraph) && !c.notes.some((n) => anchor(n, doc));
 
 /** What clearing would take: each Coaching with a note whose Quote is gone, or with nothing left to say. */
 export function donePart(coachings: Coaching[], doc: string): Coaching[] {
@@ -311,7 +344,7 @@ export function clearDone(store: NoteStore, path: string, doc: string, at: numbe
 /** Put a Coaching back: into the one its paragraph has now, if there is one, else as itself. */
 function putBack(list: Coaching[], back: Coaching, doc: string): Coaching[] {
   const now = currentParagraph(doc, back.paragraph)?.text;
-  const home = list.find((c) => c.paragraph === back.paragraph) ?? list.find((c) => c.paragraph === now);
+  const home = back.piece ? list.find((c) => coachingKey(c) === coachingKey(back)) : list.find((c) => c.paragraph === back.paragraph) ?? list.find((c) => c.paragraph === now);
   if (!home) return [...list, back];
   const missing = back.notes.filter((n) => !home.notes.some((m) => m.id === n.id));
   return list.map((c) => (c === home && missing.length ? withNotes(c, [...c.notes, ...missing]) : c));
@@ -390,7 +423,14 @@ export function redoReplacement(store: NoteStore, path: string, doc: string, at:
   if (!last) return store;
   const { store: ready, back } = giveBack(store, path, last.coachings, last.after);
   const without = { ...ready, removals: ready.removals.filter((r) => r !== last) };
-  return back.reduce((s, c) => putCoaching(s, path, doc, c, at), without);
+  return back.reduce((s, c) => (c.piece ? putReading : putCoaching)(s, path, doc, c, at), without);
+}
+
+/** Is this text the one that the Coaching is about? For a whole piece, some parts must still begin as they did. */
+function isAbout(c: Coaching, doc: string): boolean {
+  if (!c.piece) return currentParagraph(doc, c.paragraph) !== null;
+  const { parts } = c.piece;
+  return parts.filter((p) => doc.includes(p.opening)).length >= parts.length * 0.3;
 }
 
 const QUOTE_SHOWN = 40;
@@ -411,8 +451,11 @@ export function describeDone(lost: Coaching[]): string {
 
 const counted = (n: number, kind: string) => `${n} ${kind} ${n === 1 ? 'note' : 'notes'}`;
 
+const isReading = (r: Removal) => r.coachings.length > 0 && r.coachings.every((c) => c.piece);
+
 /** What was removed, by the words the writer saw. */
 export function describeRemoval(r: Removal): string {
+  if (isReading(r)) return r.how === 'replaced' ? 'The new reading replaced the older one' : 'Removed the reading of the whole piece';
   const [first, ...rest] = r.coachings.flatMap((c) => c.notes);
   if (r.how === 'replaced') return first ? `The new coaching replaced ${counted(rest.length + 1, 'older')}` : `The new coaching replaced ${describeDone(r.coachings)}`;
   if (!first) return `Cleared ${describeDone(r.coachings)}`;
@@ -424,6 +467,7 @@ const RETURNING: Record<Removal['how'], string> = { dismissed: '', cleared: 'cle
 
 /** The same things, named for bringing them back. */
 export function describeReturn(r: Removal): string {
+  if (isReading(r)) return r.how === 'dismissed' ? 'the reading of the whole piece' : `the ${RETURNING[r.how]} reading`;
   const notes = r.coachings.flatMap((c) => c.notes);
   const [first] = notes;
   if (!first) return r.how === 'undone' ? describeDone(r.coachings).replace('old', 'newer') : describeDone(r.coachings);
@@ -544,7 +588,7 @@ export function leftBehind(store: NoteStore): Map<string, string[]> {
 export function followMoves(store: NoteStore, from: string, texts: ReadonlyMap<string, string>): NoteStore {
   const goalOf = (x: { after?: string }, coachings: Coaching[], isSure: boolean): Place | undefined => {
     const places = placesSince(store, { path: from, after: x.after });
-    const fits = (path: string) => coachings.some((c) => currentParagraph(texts.get(path) ?? '', c.paragraph));
+    const fits = (path: string) => coachings.some((c) => isAbout(c, texts.get(path) ?? ''));
     const fitting = places.find((p) => fits(p.path));
     const goal = fitting ?? (isSure && !fits(from) && places[0] && texts.has(places[0].path) ? places[0] : undefined);
     // The file can have come back to its old name.
@@ -596,7 +640,7 @@ export function removePath(store: NoteStore, path: string, at: number): NoteStor
 export function restorePath(store: NoteStore, path: string, doc: string): NoteStore {
   const held = store.deleted[path];
   if (!held) return store;
-  const fits = held.coachings.filter((c) => currentParagraph(doc, c.paragraph));
+  const fits = held.coachings.filter((c) => isAbout(c, doc));
   if (!fits.length) return store;
   const deleted = withHeld(store.deleted, path, held.coachings.filter((c) => !fits.includes(c)));
   const here = coachingsFor(store, path);
@@ -674,9 +718,9 @@ export function joinCopies(store: NoteStore): NoteStore {
  */
 export function adoptMoved(store: NoteStore, from: string, to: string, doc: string, exists: (path: string) => boolean = () => true): NoteStore {
   const held = store.deleted[from]?.coachings ?? [];
-  const fits = held.filter((c) => doc.includes(c.paragraph));
+  const fits = held.filter((c) => (c.piece ? isAbout(c, doc) : doc.includes(c.paragraph)));
   if (!fits.length || fits.length * 2 < held.length || coachingsFor(store, to).length) return store;
-  const going = held.filter((c) => currentParagraph(doc, c.paragraph));
+  const going = held.filter((c) => isAbout(c, doc));
   const mark = `~${hash(from)}`;
   const copy = (c: Coaching): Coaching => ({ ...c, id: coachingKey(c) + mark, notes: c.notes.map((n) => ({ ...n, id: n.id + mark })) });
   const into = lastMoveHere(store, to, exists);

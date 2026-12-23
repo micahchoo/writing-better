@@ -1,24 +1,27 @@
-Coach without the 244 MB download. All you need is a language model server.
+See what a reader takes from each part of your whole note.
 
-- **Coaching starts without a download.** Before, it did not start until you had downloaded an embedding model of 244 MB, which found the craft cards. Now the plugin finds them by itself, by counting what the paragraph shows and comparing the words of the reader.
-- **On our test, more of the cards fit.** We used invented paragraphs, each written to need a known card. The first test had 44 paragraphs that the new search had never seen. A right card was among the three offered for 34 of them; with the download, for 19. We also have 170 paragraphs that we used to set the new search up: there it is 91 against 54.
-- **It works without the internet**, if your server is on your computer. Version 0.4.0 also fetched a small program file from jsDelivr when it first coached after a start, and stopped if it could not get it. This version connects only to your server.
-- **Your text goes only to the model in your settings.** If the server does not have that model, the panel shows the models it has. Choose one, and the coaching that you asked for goes on. Before, the panel told you to download another model. And if the server had only one model, 0.4.0 used it without a question. So with llama.cpp you now press **Use this model** once, and again when you load another model.
-- **A server that does not answer no longer blocks coaching.** Stop works at once. If you correct the address, coaching goes on there. After 15 seconds the panel says what to do. Version 0.4.0 waited for more than two minutes, and Stop did nothing.
-- **The plugin is smaller:** 0.35 MB, and it was 2.05 MB. Finding cards takes about a millisecond. Before, the first coaching after a start waited about three seconds for the embedding model.
+- **Read the whole piece** is a new button in the Writing notes panel, and a new command. You get one short line for each part of the note: what it tells a reader. Compare the lines with what you meant. Choose a line to go to its part. If the tense changes part of the way and stays changed, or the narrator goes from “I” to “we” or “you”, the panel shows where.
+- **It sends the text of the whole note to your server.** Coaching a paragraph sends only that paragraph and the one before it. Before you press the button, the panel says how many words go, to which model and address, and in how many requests. **Show the text that goes** opens exactly that text, before anything is sent.
+- **What is hidden in Obsidian, or is not prose, is not sent.** That is properties, comments, code, formulas, tables, quotes, footnotes, pictures, addresses of links, and HTML with the text in it. The panel says how many were left out, and how many words that is. If it is not clear what a mark hides, for example a comment that is not closed, the text after it is not sent, and the panel names the line and the mark. In doubt, the plugin leaves text out, so it can also leave out some of your prose.
+- **Coaching a paragraph no longer sends the comments in it.** Version 0.5.0 and earlier sent `%%comments%%` and `<!-- comments -->` with the paragraph. A paragraph that is in a comment, or that can be in one, is not coached. When you coach a whole note, the panel says how many were left out and why.
+- **If you change the server address, the model or the API key, work that is under way ends at once.** Before, a coaching of a whole note went on with the old one to its end.
+- **A note can have about 10,000 English words.** If it is longer, the panel tells you the limit, and nothing is sent. A note under 150 words is not read either.
+- **A server that cuts your text is noticed.** Some servers drop the beginning of a long text and say nothing. The plugin now sends small requests with a code that the model must repeat. If the model cannot, the plugin shows nothing and tells you what to do.
+- **The button that deleted the old embedding model is gone.** Version 0.4.0 and earlier downloaded that model, about 244 MB, and this version does not need it. To delete safely when a file is a link, the plugin had to use direct access to all files on your computer. It no longer has that access, so it deletes nothing there. If the files are still there, the panel and the settings name them, with their size and folder, and **Open folder** shows the folder. You can delete them yourself. Look first: the folder can hold files of yours, or be a link.
+- **Stop now works while the model writes,** also when you coach a paragraph. Before, it waited for the answer. An answer that comes later is not used. Your server may work on it a little longer.
 
-**If you have the download,** the plugin does not use it any more. The Writing notes panel tells you how large it is, with **Delete files** and **Keep files**. Nothing is deleted until you choose. Files behind a link stay where they are. If other computers share this vault, install 0.5.0 there first: version 0.4.0 stops coaching without these files.
+What it does not do:
 
-The plugin can recognize a cloud model only by the word “cloud” in its name. It marks such a name in the list. If you copied a cloud model to another name, there is no mark.
+- **It does not look for problems in the whole piece.** We built that first: notes on the order of the parts, on a beginning and an end that do not match, and on points made twice. We tested it on invented pieces with one known fault or none, in two rounds, against a simple request to the same model. In the first round it found 6 of 14 faults, and the simple request 10. We changed it. In the second round it found 13 of 15, and the simple request 11. But it also gave a false note on 2 of 9 good pieces, and the simple request on none. Our rule, written down before, was that it must not be worse in either. So it is not in this version.
+- **A line can be wrong.** A judge that did not know where the lines came from read 364 of them, and found a mistake in 27. The judge also found all 54 lines that we had put at a wrong part to test it.
+- **The change of tense or narrator is a hint only.** Two of the 24 test pieces had such a change as their fault, and the plugin found one of them. It cannot find a change from “I” to “he” or “she”. In one good piece, it showed a change that was made for a reason.
+- **It can still miss hidden text in unusual notes.** We made random notes that mix and nest all these forms, much more than people do, and compared the plugin with what Obsidian itself hides. In the last test, 6 of 4,000 such notes still let hidden words through, 33 words in all. When you coach a paragraph, 2 of the 4,000 let part of a comment through. In 1,000 more ordinary notes, none did. Text after “100%%” is not in these numbers: only the editor shows it as a comment, and the plugin reads it. If a note holds something private, look at **Show the text that goes** first.
+- We do not know if the lines help a writer. We did not test that.
 
-Where the new way is worse:
+These tests used a small Claude model as the reader, and Claude models wrote and judged the pieces. We did not test with a model that runs on your computer. Expect other results there.
 
-- It counts in English only. In another language it goes by the words of the language model alone. On 12 paragraphs in French, both ways found a right card for 9. With a small language model, expect worse cards than before: on 61 English paragraphs read by a small model, 8 without the counts, and 25 with the download.
-- Some problems cannot be counted, such as a character who acts against their nature. For these it depends on what the language model says. Of the 214 paragraphs above, 20 got a right card only with the download.
-- On 12 paragraphs from old books, which were not made to need a card, a judge that did not know which was which found the two ways about equal: the new one better 4 times, the old one 3 times, no difference 5 times.
+Your writing notes and settings load as before. Version 0.5.0 can still open them. In place of a reading, it shows a line that says that it needs 0.6.0, and it puts a tick beside the first paragraph of that note.
 
-Your writing notes and settings load as before, and 0.4.0 can still open them.
+Tested in Obsidian 1.16 on Linux with a stand-in for the language model server. Not tested on Windows and macOS.
 
-Tested in Obsidian 1.16 on Linux with a stand-in for the language model server. We measured which cards are found, not the notes that a real model writes from them. Not tested on Windows and macOS.
-
-Needs Obsidian 1.13 on desktop and a language model server with an OpenAI-compatible API, such as Ollama.
+Needs Obsidian 1.13 on desktop and a language model server with an OpenAI-compatible API, such as Ollama, with a context of 4096 tokens or more.

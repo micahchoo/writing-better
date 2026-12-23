@@ -11,7 +11,7 @@ const context = await esbuild.context({
   banner: { js: banner },
   entryPoints: ['src/main.ts'],
   bundle: true,
-  external: ['obsidian', 'electron', 'node:fs/promises', '@codemirror/state', '@codemirror/view', '@codemirror/language'],
+  external: ['obsidian', 'electron', '@codemirror/state', '@codemirror/view', '@codemirror/language'],
   format: 'cjs',
   target: 'es2022',
   logLevel: 'info',

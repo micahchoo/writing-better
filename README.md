@@ -9,6 +9,7 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Reads like a stranger.** For each paragraph, it says in one or two sentences what a reader takes from it.
 - **Points at your words.** Each note quotes the exact words it is about, and the editor marks them.
 - **Names one edit.** A note says what the words do to a reader, then names one edit to try first. The edit comes from a bank of 170 craft cards.
+- **Shows what each part tells a reader, if you ask.** One short line for each part of the whole note, so that you can compare it with what you meant.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
 - **Never writes your prose.** A code check refuses any note that gives you a replacement sentence. The words stay yours.
 - **Runs on your machine.** It uses a language model on a server you choose, such as Ollama. The search for the craft cards is part of the plugin and needs no download.
@@ -22,9 +23,55 @@ You need a language model server. If you have none, install [Ollama](https://oll
 3. Read the notes in the panel. Click a quote to go to its words.
 4. Rewrite the words, or dismiss the note.
 
-To coach a whole note, run **Coach this note**. It skips any paragraph it has already coached and not changed since, so you can run it again after you edit. **Stop** ends a run after the step in progress.
+To coach a whole note, run **Coach this note**. It skips any paragraph it has already coached and not changed since, so you can run it again after you edit. **Stop** ends a run at once. A paragraph that is hidden is not coached. At the end, the panel says how many were left out and why.
 
 ![Hovering a marked phrase, going to it from the panel, and rewriting it: the note turns into "Rewritten".](https://raw.githubusercontent.com/micahchoo/writing-better/0.2.0/docs/rewrite.gif)
+
+## Read the whole piece
+
+You know what each part of your text is for. A reader has only the words. Press **Read the whole piece** in the Writing notes panel, or run the command with that name. The panel then shows one short line for each part of the note: what a reader took from it. Read the lines from the first to the last, and ask of each one if that is what you meant to say there. Choose a line to go to its part.
+
+If the narration goes from one tense to another and stays there, a line says where. It does the same when the narrator goes from “I” to “we” or “you”. This is not a fault. You decide if you meant it.
+
+**This sends the text of the whole note to your server.** Coaching a paragraph sends only that paragraph and the one before it, without their comments. The line below the button says how many words go, to which model and which address, and in how many requests, before you press it.
+
+**It does not look for problems, and a line can be wrong.** In our test, 27 of 364 lines had a mistake in them. Often it was who did a thing, or a number. The lines came from a small Claude model, not from a model that runs on your computer, so with yours it can be better or worse. If a line surprises you, look at the part first.
+
+### How long a piece can be
+
+| Your note | What happens |
+| --- | --- |
+| Under 150 words, or fewer than three parts | It is not read. Coach its paragraphs. |
+| Up to about 10,000 words | The model reads it in requests of up to 12 parts. A note of 800 words takes one or two, and a note of 5,000 words about seven. While it runs, the panel shows how many are done and about how long the rest takes. |
+| Longer | It is not read, and nothing is sent. The panel says how long a piece can be. Put a part of it in a note of its own. |
+
+These limits are for English. In some languages the same number of words is more work for the model, and the limit is lower. The panel counts your text.
+
+A note has at most 48 parts. In a short note, a part is a paragraph or half of one. In a long note, short paragraphs that follow each other are one part.
+
+A model has a limit on how much text it can take at a time, the context. Some servers cut a longer text without a word: Ollama does. So the plugin sends small requests that fit in a context of 4096 tokens, and each request has a code at its beginning that the model must repeat. If the code does not come back, the plugin asks again with less text. If that fails too, it stops, tells you, and shows nothing. It also shows nothing if the model gives no usable line for more than a quarter of the parts, or the same line for parts that differ. The plugin cannot notice a server that cuts words out of the middle of a part.
+
+### What is not read
+
+These are not sent: properties, comments, code, formulas, tables, quotes and callouts, footnotes, pictures, HTML with the text in it, addresses of links, and lines that hold only links. The panel says how many of each were left out, and how many words that is. It says “all words” only if nothing was left out.
+
+- **Obsidian has two views of a note, and they do not always agree.** For example, a comment that begins in one paragraph and ends in the next one is grey in the editor, but the reading view shows it. If one of the two views hides a text, the plugin does not send it.
+- **If it is not clear what a mark hides, the text after it is not sent.** Examples are a comment that you did not close, a comment in a comment, or one backtick alone. If both views agree again further down, the plugin reads on from there. If not, it reads nothing up to the end of the note. The panel names the line and the mark. Close the mark or take it out, and the text is read.
+- **“100%%” is a per cent sign.** The editor shows all text after it in grey, as a comment, but the reading view does not. If `%%` stands right after a number and nothing closes it, the plugin reads the text after it, and coaches it.
+- **In doubt, it leaves text out.** So it can also leave out prose, mostly text near HTML. It is not perfect the other way either: in unusual mixes of open and nested marks, a few hidden words can still go. If a note holds something that must stay private, look at **Show the text that goes** first.
+- **Code and formulas in a sentence are not sent either.** The same is true for commands of the plugin Templater (`<% … %>`). The model gets “(code)” or “(formula)” in their place, and “(link)” for an address. If a quote, a table, a block of code or a picture stands between your paragraphs, the model is told what kind it was. It is not told of comments, footnotes and properties.
+
+Headings, lists, tags and the words of links are read. The title of the note is sent too.
+
+**To see it for yourself, choose Show the text that goes** below the button. It shows each request as it will go, with the instructions to the model, before anything is sent. If the note changes while you look, also from another device, it shows the new text and says so.
+
+### Stop, edit, close
+
+- If you change the server address, the model or the API key, the reading ends at once, and so does a coaching. No more text goes to the old one.
+- **Stop** ends the reading at once, also while the model writes. Nothing is shown from a reading that you stop. But the plugin remembers the parts that were read until Obsidian closes, so the next reading goes on from there. Your server may work on its last answer a little longer.
+- You can edit, open another note or close the note during a reading.
+- When you change the text later, the lines stay, and the panel says that the text changed. If you change the first words of a part, its line is grey and does not lead to the part.
+- A new reading replaces the older one. **Undo** brings the older one back. Notes on paragraphs stay as they are.
 
 ## What a note holds
 
@@ -74,6 +121,10 @@ Give the sync tool time to finish before you continue on another computer. If tw
 ### If one computer still has 0.3.0
 
 Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
+
+### If one computer still has 0.4.0 or 0.5.0
+
+These versions open the same data and lose nothing. In place of a reading of the whole piece, 0.5.0 shows a line that says that 0.6.0 is needed for it. It also puts a tick beside the first paragraph of that note.
 
 ### If notes are missing after the update
 
@@ -129,17 +180,20 @@ This takes about a millisecond. The counts are for English. For text in another 
 
 ## If you used version 0.4.0 or earlier
 
-Those versions needed an embedding model, a download of about 244 MB. This version does not use it. The panel tells you if its files are still there and how large they are. Choose **Delete files** to get the space back, or **Keep files**. If you keep them, you can delete them later in the settings. The plugin deletes only the files that it downloaded, and only when you ask. If the folder or a file is a link, what it leads to stays, and the plugin tells you.
+Those versions needed an embedding model, a download of about 244 MB. This version does not use it. The panel and the settings tell you if its files are still there, their names, how large they are and in which folder. **Open folder** shows the folder in your file manager. If nothing else is in the folder `model`, you can delete it. If something else is there, the plugin names it: then delete only the files of the plugin. Do not delete the files beside `model`: they hold your notes. Look before you delete. `model` can be a link to files that another program uses, and Obsidian does not tell the plugin.
+
+The plugin does not delete them itself. Version 0.5.0 had a button for that. To be safe with links, it needed access to all files on your computer, and this version does not have that access.
 
 If a sync tool copies the plugin's folder to other computers, install 0.5.0 on them first. Without the files, version 0.4.0 stops coaching until it downloads them again.
 
 ## Privacy and network use
 
-- The paragraph you coach, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. With a local server and a local model, they do not leave your computer.
+- When you coach, the paragraph, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. Comments in them (`%%…%%` and `<!-- … -->`) are taken out first. Code, quotes and the rest of the paragraph are sent as they are. If the paragraph is in a comment, or if it is not clear where a comment before it ends, it is not coached, and the plugin says why. Version 0.5.0 and earlier sent comments too.
+- When you press **Read the whole piece**, the text of the whole note and its title go to that same server, and to nothing else. What is not sent is listed under **What is not read** above, and **Show the text that goes** shows you all of it before. The plugin never does this by itself. With a local server and a local model, your text does not leave your computer.
 - The plugin downloads nothing. It asks your server for its list of models, and connects to no other address.
 - The plugin sends text only to the model that is named in the settings, also when the server has only one other model.
 - Ollama can offer cloud models. These do not run on your computer: Ollama sends your text on. The plugin knows a cloud model only by its name, and marks each name with "cloud" in it. If you copied a cloud model to a name without that word, the plugin cannot tell.
-- The writing notes, with the paragraph each one is about, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
+- The writing notes, with the paragraph each one is about, and the lines on what each part tells a reader, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
 - The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
 - The API key is not in these files. Obsidian keeps it on this device.
 

@@ -72,11 +72,21 @@ body {
 .wb-only-model { overflow-wrap: anywhere; font-weight: var(--font-semibold); }
 .wb-models { flex: 1 1 11em; min-width: 0; max-width: 100%; }
 
+.wb-piece { margin: var(--size-4-3) var(--size-4-3) 0; }
+.wb-piece.is-hidden { display: none; }
+.wb-piece > button { width: 100%; height: auto; min-height: var(--input-height); white-space: normal; }
+.wb-piece > .wb-piece-sent { width: auto; min-height: 0; margin-top: var(--size-4-1); padding: 0; border: 0; box-shadow: none; background: none; color: var(--text-accent); font-size: var(--font-ui-smaller); cursor: var(--cursor-link); }
+.wb-piece > .wb-piece-sent.is-hidden { display: none; }
+.wb-sent-text { max-height: 40vh; overflow: auto; padding: var(--size-4-2); border-radius: var(--radius-s); background: var(--background-secondary); font-family: var(--font-text); font-size: var(--font-ui-small); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.wb-piece-line { margin-top: var(--size-4-1); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; overflow-wrap: anywhere; }
+
 .wb-list { padding: var(--size-4-2) var(--size-4-3) var(--size-4-6); }
 .wb-empty { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-4) var(--size-4-1); color: var(--text-muted); font-size: var(--font-ui-small); text-wrap: pretty; }
 
 .wb-group { margin-bottom: var(--size-4-3); border-radius: var(--radius-m); transition: background-color 150ms ease-out; }
 .wb-group.is-here { background-color: var(--background-modifier-hover); }
+.wb-group.is-whole { padding-bottom: var(--size-4-2); border: 1px solid var(--background-modifier-border); }
+.wb-whole-title { color: var(--text-normal); font-weight: var(--font-semibold); }
 .wb-group.is-gone { opacity: 0.6; }
 .wb-group-head { display: flex; align-items: flex-start; gap: var(--size-4-1); padding: var(--size-4-2) var(--size-4-1); }
 .wb-group-words { flex: 1; min-width: 0; }
@@ -105,6 +115,14 @@ a.wb-note-quote { cursor: pointer; }
 a.wb-note-quote:hover { color: var(--text-normal); text-decoration: underline; }
 .wb-dismiss { flex: none; margin: -2px -4px 0 0; min-width: 24px; min-height: 24px; opacity: 0; }
 .wb-note:hover .wb-dismiss, .wb-note:focus-within .wb-dismiss, .wb-note.is-active .wb-dismiss { opacity: 1; }
+
+.wb-parts-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.wb-parts { margin: var(--size-4-1) 0 0; padding-inline-start: 2em; color: var(--text-faint); font-size: var(--font-ui-small); }
+.wb-change { margin: var(--size-4-1) 0; padding-inline-start: var(--size-4-1); border-inline-start: 2px solid var(--background-modifier-border-focus); color: var(--text-muted); font-size: var(--font-ui-smaller); }
+button.wb-part { display: block; width: 100%; height: auto; padding: 2px var(--size-4-1); background: none; box-shadow: none; color: var(--text-normal); font-size: var(--font-ui-small); line-height: 1.4; text-align: start; white-space: normal; cursor: pointer; }
+button.wb-part:hover { background-color: var(--background-modifier-hover); }
+button.wb-part.is-changed { background: none; cursor: default; opacity: 1; }
+button.wb-part.is-unread, button.wb-part.is-changed { color: var(--text-faint); font-style: italic; }
 
 .wb-note-diagnosis { margin-top: var(--size-4-1); color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.45; text-wrap: pretty; }
 .wb-note-move { margin-top: var(--size-4-1); color: var(--text-normal); font-weight: var(--font-medium); line-height: 1.45; text-wrap: pretty; }

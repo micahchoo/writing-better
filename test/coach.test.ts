@@ -54,6 +54,11 @@ describe('coachParagraph', () => {
     expect(r.notes).toHaveLength(1);
     expect(r.notes[0]).toMatchObject({ source: 'b.two', quote: good.quote, claim: 'It tells importance.', offered: ['b.two', 'c.three', 'd.four'] });
   });
+  test('a quote that does not lead to one place in the note is refused, and else the words in the note are kept', async () => {
+    const { ports } = fakes(reading([{ severity: 'primary', claim: 'c' }]), [good, { ...good, quote: 'The boats were' }]);
+    const r = await coachParagraph(ports, data, { ...input, original: (q) => (q === good.quote ? null : `${q}!`) });
+    expect(r.notes.map((n) => n.quote)).toEqual(['The boats were!']);
+  });
   test('a note the gate refuses is retried once with the reason, and kept if the retry passes', async () => {
     const { ports, calls } = fakes(reading([{ severity: 'primary', claim: 'c' }]), [bad, good]);
     const r = await coachParagraph(ports, data, input);

@@ -21,11 +21,25 @@ export interface LlmConfig {
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 
+/** The error a stop raises, so the caller can tell it from a failure. */
+export class Stopped extends Error {
+  constructor() {
+    super('Stopped');
+  }
+}
+
+/** The person changed where the text goes, or to which model. No more of it goes to the old place. */
+export class Changed extends Error {}
+
+/** A reply came, but not one to work with. A shorter request can do better. */
+export class BadReply extends Error {}
+
 const DEFAULT_TIMEOUT_MS = 120_000;
 /** A list of names takes no thought. */
 const CHECK_TIMEOUT_MS = 15_000;
 
-export async function chatJson(cfg: LlmConfig, messages: Message[], schema: object, maxTokens: number): Promise<unknown> {
+export async function chatJson(cfg: LlmConfig, messages: Message[], schema: object, maxTokens: number, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) throw new Stopped();
   const url = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const body = JSON.stringify({
     model: cfg.model,
@@ -42,21 +56,28 @@ export async function chatJson(cfg: LlmConfig, messages: Message[], schema: obje
   if (key) headers['Authorization'] = `Bearer ${key}`;
 
   const timeoutMs = cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await within(timeoutMs, `no reply after ${Math.round(timeoutMs / 1000)} s`, cfg.fetcher(url, { method: 'POST', headers, body }));
+  const res = await within(timeoutMs, `no reply after ${Math.round(timeoutMs / 1000)} s`, cfg.fetcher(url, { method: 'POST', headers, body }), signal);
+  // llama.cpp says so when a request is longer than its context. Ollama does not.
+  if ((res.status === 400 || res.status === 413) && /context|too long|too large/i.test(res.text)) throw new BadReply('the request is too long for the server');
   if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}: ${res.text.slice(0, 200)}`);
-  const parsed = JSON.parse(res.text) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
-  const choice = parsed.choices?.[0];
+  let parsed: { choices?: { finish_reason?: string; message?: { content?: string } }[] } | null;
+  try {
+    parsed = JSON.parse(res.text) as typeof parsed;
+  } catch {
+    throw new BadReply('the reply is not JSON');
+  }
+  const choice = parsed?.choices?.[0];
   const content = choice?.message?.content;
-  if (typeof content !== 'string') throw new Error('no message content in the reply');
+  if (typeof content !== 'string') throw new BadReply('no message content in the reply');
   if (!content.trim()) {
-    throw new Error(choice?.finish_reason === 'length'
+    throw new BadReply(choice?.finish_reason === 'length'
       ? `empty reply: the model used its whole ${maxTokens}-token budget before answering`
       : `empty reply (finish_reason: ${choice?.finish_reason ?? 'absent'})`);
   }
   try {
     return JSON.parse(content) as unknown;
   } catch {
-    throw new Error(`the reply is not JSON: ${content.slice(0, 80)}`);
+    throw new BadReply(`the reply is not JSON: ${content.slice(0, 80)}`);
   }
 }
 
@@ -70,6 +91,7 @@ export function explainError(message: string, cfg: Pick<LlmConfig, 'baseUrl' | '
   if (/wrong shape|not JSON|no message content|empty reply/.test(message)) {
     return 'The model’s reply could not be used. Try again; a larger model fails less often.';
   }
+  if (/too long for the server/.test(message)) return `The text is too long for the context of ${cfg.model} on this server. Give the model a longer context, 4096 tokens or more.`;
   return message;
 }
 
@@ -126,15 +148,23 @@ function modelsIn(text: string): string[] | null {
   return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))];
 }
 
-/** `work`, or an error that says `late` when it takes longer. The work itself goes on: `requestUrl` cannot be stopped. */
-async function within<T>(ms: number, late: string, work: Promise<T>): Promise<T> {
+/**
+ * `work`, or an error that says `late` when it takes longer, or `Stopped` as
+ * soon as the signal says so. The work itself goes on, for `requestUrl` cannot
+ * be stopped; nobody looks at what it brings.
+ */
+async function within<T>(ms: number, late: string, work: Promise<T>, signal?: AbortSignal): Promise<T> {
   let timer: number | undefined; // the DOM's setTimeout returns a number
-  const timeout = new Promise<never>((_, reject) => {
+  let stop = () => {};
+  const ended = new Promise<never>((_, reject) => {
     timer = window.setTimeout(() => reject(new Error(late)), ms);
+    stop = () => reject(new Stopped());
+    signal?.addEventListener('abort', stop, { once: true });
   });
   try {
-    return await Promise.race([work, timeout]);
+    return await Promise.race([work, ended]);
   } finally {
     window.clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
   }
 }

@@ -4,35 +4,49 @@
 // Coaching goes to plugin data keyed by path, the panel lists it and the
 // editor marks its Quotes. The note's text is never written.
 
-import { lstat } from 'node:fs/promises';
 import { FileSystemAdapter, MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
 import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import type { Card, Family } from './cards';
-import { Stopped, coachParagraph } from './coach';
+import { coachParagraph } from './coach';
 import type { CoachData, CoachPorts, Stage } from './coach';
 import { cardFinder } from './finder';
 import { highlightExtension } from './highlight';
 import { anchor, currentParagraph } from './locate';
-import { removalKey } from './merge';
+import { hash, removalKey } from './merge';
+import { describeSkipped, openingOf, partsNow, pieceOf } from './piece';
+import type { Piece } from './piece';
+import { NoReading, NotWhole, heardKey, outlineOf, requestsFor, requestsOf } from './outline';
+import type { Heard } from './outline';
 import { Saved, newComputer } from './saved';
 import type { Trouble } from './saved';
-import { chatJson, checkServer, explainError } from './llm';
+import { Changed, Stopped, chatJson, checkServer, explainError } from './llm';
 import type { Fetcher, LlmConfig } from './llm';
 import { coachingAt, marksFor, stepTo } from './marks';
-import { OldDownload } from './old-download';
+import type { Whole } from './marks';
+import { oldDownload, oldDownloadText } from './old-download';
+import type { OldDownload } from './old-download';
 import { paragraphAt, paragraphs } from './paragraphs';
 import type { Paragraph } from './paragraphs';
-import { DEFAULT_SETTINGS, WritingBetterSettingTab, megabytes } from './settings';
+import { sentIn } from './without-comments';
+import type { Sent } from './without-comments';
+import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
-import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, followMoves, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
+import { SentText } from './sent-text';
+import type { ToSend } from './sent-text';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, dismissReading, followMoves, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
-import type { Problem, RunState } from './view';
+import { notCoached, notSent, unclearText } from './unclear-text';
+import type { PieceOffer, Problem, RunState } from './view';
 import cardsJson from '../data/cards.json';
 import cuesJson from '../data/cues.json';
 import familiesJson from '../data/families.json';
 
+const CHANGED = 'the server address, the model or the API key was changed. Nothing more goes to the old one.';
 const NOT_READY = 'This note is still opening. Try again in a moment.';
+const NOT_WHOLE = 'The model could not show that it got all of the text, so nothing is shown. Some servers cut a long text without a word. Give the model a context of 4096 tokens or more (in Ollama: Settings, Context length), or choose a larger model.';
+const NO_READING = 'The model got all of the text, but for most parts it gave no usable line, or one line for many parts. So nothing is shown. Choose a larger model.';
+const BUSY = 'Still at work. Wait for it to finish, or stop it.';
 const SECRET = 'writing-better-api-key';
 /** Kept on this computer only: its name, and the files it wrote its notes to. */
 const COMPUTER = 'writing-better-computer';
@@ -46,6 +60,14 @@ const LOOK_MS = 30_000;
 const NOTICE_MS = 20_000;
 /** A paragraph shorter than this is not worth a model call when coaching a whole note. */
 const MIN_WORDS = 12;
+/** A piece shorter than this has no whole that its paragraphs do not show. */
+const LEAST_PIECE = 150;
+/** The most that is read as one piece, as `costOf` counts: about 10,000 words of English. Longer, one line for each part says too little of it. */
+const MOST_COST = 17_000;
+/** After the last key, the words of a long note are counted again. */
+const RECOUNT_MS = 500;
+/** One request about a whole piece holds more than one about a paragraph. A slow computer needs minutes for it. */
+const PIECE_TIMEOUT_MS = 300_000;
 /** A file deleted and one created within this time can be one file, moved outside Obsidian. */
 const MOVE_MS = 10_000;
 /** How long to wait for an editor to hold the text of its own file. */
@@ -63,6 +85,35 @@ const fetcher: Fetcher = async (url, init) => {
 const aborted = (signal: AbortSignal) => new Promise<null>((done) => signal.addEventListener('abort', () => done(null), { once: true }));
 
 const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'writing note': 'writing a note' };
+/** What 0.5.0 on another computer shows for a reading. Without `emptied` it would add "Reads well". */
+const FOR_OLDER = { sayback: 'A reading of the whole piece. Version 0.6.0 of Writing Better shows it.', emptied: true };
+/** Why a paragraph is not coached. */
+const reasonOf = ({ paragraph, unclear }: Sent) => unclear ?? (paragraph ? 'short' : 'comment');
+const counted = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
+
+/** Why this text cannot be read as one piece, or null. */
+function refusal(piece: Piece): string | null {
+  if (piece.words < LEAST_PIECE || piece.units.length < 3) return `This note has ${counted(piece.words, 'word')} of prose. To read it as a whole piece, it needs at least ${LEAST_PIECE}, in three parts or more.${piece.unclear.length ? ` ${unclearText(piece.unclear)}` : ''}`;
+  if (piece.cost <= MOST_COST) return null;
+  const most = Math.max(500, Math.floor((piece.words * MOST_COST) / piece.cost / 500) * 500);
+  return `This note is too long to read as one piece. It has ${counted(piece.words, 'word')}, and the most is about ${counted(most, 'word')}. Put a part of it in a note of its own, and read that.`;
+}
+
+function timeLeft(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  return ms < 50_000 ? 'Less than a minute left.' : `About ${counted(Math.max(1, minutes), 'minute')} left.`;
+}
+
+/** What `run` does while the server is there, and what it came to. */
+interface Job {
+  file: TFile;
+  total: number;
+  /** Does the same again on the text as it is then. For when a model had to be chosen first. */
+  again: () => Promise<void>;
+  work: (cfg: LlmConfig, signal: AbortSignal) => Promise<void>;
+  /** `ending` is empty when nothing stopped it. */
+  sum: (ending: string) => string;
+}
 
 /**
  * What the view last loaded from or saved to its file; null while it loads.
@@ -82,18 +133,25 @@ export default class WritingBetterPlugin extends Plugin {
   private tab: WritingBetterSettingTab | null = null;
   private data!: CoachData;
   private refreshMarks: () => void = () => {};
-  private runState: RunState = { running: false, stopping: false, text: '', done: 0, total: 0 };
+  private runState: RunState = { running: false, text: '', done: 0, total: 0 };
   private stopper: AbortController | null = null;
+  private sentText: SentText | null = null;
+  /** With what the work under way sends its text. */
+  private workingWith: LlmConfig | null = null;
   /** What is missing before coaching can work: the server, or a model on it. */
   private missing: Problem | null = null;
   /** The newest check of the server, and how to leave it for a newer one. */
   private newest: Promise<LlmConfig | null> = Promise.resolve(null);
   private checking: AbortController | null = null;
   /** The coaching that could not start for want of a model. It goes on when the writer takes one. */
-  private waiting: { file: TFile; paragraphs: string[] } | null = null;
-  private oldDownload!: OldDownload;
+  private waiting: { file: TFile; again: () => Promise<void> } | null = null;
+  /** What the model understood of parts, in this session. After a stop or an edit, only the other parts are read. */
+  private heard = { by: '', parts: new Map<string, Heard>() };
+  /** The text that was last looked at as a piece. */
+  private piece: { path: string; text: string; piece: Piece } | null = null;
+  private recount = 0;
   /** The size of the download that 0.4.0 needed; 0 when there is none. */
-  oldBytes = 0;
+  old: OldDownload | null = null;
   /** The note selected in the panel. */
   private activeNote: string | null = null;
   /** The file the panel follows: the last Markdown file that was active. */
@@ -113,7 +171,6 @@ export default class WritingBetterPlugin extends Plugin {
     await this.loadSaved();
     const cards = cardsJson as Card[];
     this.data = { find: cardFinder(cards, cuesJson), cards: new Map(cards.map((c) => [c.id, c])), families: familiesJson as Family[] };
-    this.oldDownload = new OldDownload(this.app.vault.adapter, `${this.dir()}/model`, (path) => this.isLink(path));
 
     this.registerView(VIEW_TYPE, (leaf) => new NotesView(leaf, {
       current: () => this.current(),
@@ -123,12 +180,17 @@ export default class WritingBetterPlugin extends Plugin {
       familyName: (id) => familyName(id),
       coachParagraph: () => void this.coachAtCursor(),
       coachNote: () => void this.coachWholeNote(),
+      pieceOffer: () => this.pieceOffer(),
+      readPiece: () => void this.readWholePiece(),
+      showSent: () => void this.showSent(),
+      dismissReading: (key) => void this.change((path, text) => dismissReading(this.store, path, key, text, Date.now())),
+      revealPart: (reading, part) => void this.revealPart(reading, part),
       askAgain: (paragraph) => void this.askAgain(paragraph),
       stop: () => this.stop(),
       clearDone: () => void this.clearDone(),
       recheck: () => void this.recheck(),
       useModel: (name) => void this.useModel(name),
-      deleteOld: () => void this.deleteOld(),
+      openOld: () => this.openOld(),
       keepOld: () => this.keepOld(),
       look: () => void this.saved.look(),
       hideTrouble: (path) => this.saved.dismissTrouble(path),
@@ -154,6 +216,7 @@ export default class WritingBetterPlugin extends Plugin {
     this.addRibbonIcon('message-square-text', 'Open writing notes', () => void this.openPanel());
     this.addCommand({ id: 'coach-paragraph', name: 'Coach this paragraph', editorCallback: () => void this.coachAtCursor() });
     this.addCommand({ id: 'coach-note', name: 'Coach this note', editorCallback: () => void this.coachWholeNote() });
+    this.addCommand({ id: 'read-piece', name: 'Read the whole piece (sends all its text to the model)', editorCallback: () => void this.readWholePiece() });
     this.addCommand({ id: 'next-note', name: 'Go to the next writing note', editorCallback: (editor) => this.step(editor, 1) });
     this.addCommand({ id: 'previous-note', name: 'Go to the previous writing note', editorCallback: (editor) => this.step(editor, -1) });
     this.addCommand({ id: 'stop', name: 'Stop coaching', checkCallback: (checking) => {
@@ -170,6 +233,7 @@ export default class WritingBetterPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('editor-menu', (menu) => {
       menu.addItem((i) => i.setTitle('Coach this paragraph').setIcon('message-square-text').setSection('writing-better').onClick(() => void this.coachAtCursor()));
       menu.addItem((i) => i.setTitle('Coach this note').setIcon('messages-square').setSection('writing-better').onClick(() => void this.coachWholeNote()));
+      menu.addItem((i) => i.setTitle('Read the whole piece (sends all its text to the model)').setIcon('book-open').setSection('writing-better').onClick(() => void this.readWholePiece()));
     }));
 
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.follow()));
@@ -195,7 +259,11 @@ export default class WritingBetterPlugin extends Plugin {
     this.tab = new WritingBetterSettingTab(this.app, this);
     this.addSettingTab(this.tab);
     this.registerInterval(window.setInterval(() => void this.saved.look(), LOOK_MS));
-    this.registerDomEvent(window, 'focus', () => void this.saved.look());
+    this.registerDomEvent(window, 'focus', () => {
+      void this.saved.look();
+      // The person can have deleted it in the meantime.
+      if (this.old) void this.lookForOld();
+    });
     this.app.workspace.onLayoutReady(() => {
       this.isReady = true;
       void this.lookForOld();
@@ -244,6 +312,7 @@ export default class WritingBetterPlugin extends Plugin {
     const damaged = (this.app.loadLocalStorage(DAMAGED) ?? []) as Trouble[];
     for (const t of damaged) if (await disk.exists(t.path)) this.saved.troubles.push(t);
     this.register(() => this.saved.close());
+    this.register(() => this.stop());
     await this.saved.open();
     this.readSettings();
     this.showTrouble();
@@ -266,6 +335,7 @@ export default class WritingBetterPlugin extends Plugin {
   private changedOutside(): void {
     const { baseUrl, model } = this.settings;
     this.readSettings();
+    this.endIfChanged();
     if (baseUrl !== this.settings.baseUrl || model !== this.settings.model) {
       this.tab?.update();
       void this.recheck();
@@ -288,6 +358,7 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   async saveSettings(): Promise<void> {
+    this.endIfChanged();
     const { apiKey, ...settings } = this.settings;
     this.app.secretStorage.setSecret(SECRET, apiKey);
     // Only what the person changed. A default that nobody chose, or a value from before another computer's came in, must not win.
@@ -382,9 +453,9 @@ export default class WritingBetterPlugin extends Plugin {
     return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
   }
 
-  private async isLink(path: string): Promise<boolean> {
-    const { adapter } = this.app.vault;
-    return adapter instanceof FileSystemAdapter && await lstat(adapter.getFullPath(path)).then((s) => s.isSymbolicLink(), () => false);
+  /** Where versions before 0.5.0 put the embedding model. */
+  oldFolder(): string {
+    return `${this.dir()}/model`;
   }
 
   private llmConfig(): LlmConfig {
@@ -414,23 +485,23 @@ export default class WritingBetterPlugin extends Plugin {
     this.settings.model = name;
     await this.saveSettings();
     this.tab?.update();
-    if (waiting && waiting.file === this.followed) await this.coachAgain(waiting.file, waiting.paragraphs);
+    if (waiting && waiting.file === this.followed) await waiting.again();
   }
 
   private async lookForOld(): Promise<void> {
-    const before = this.oldBytes;
-    this.oldBytes = await this.oldDownload.bytes().catch(() => 0);
-    if (before === this.oldBytes) return;
+    const before = JSON.stringify(this.old);
+    this.old = await oldDownload(this.app.vault.adapter, this.oldFolder()).catch(() => null);
+    if (before === JSON.stringify(this.old)) return;
     this.renderPanels();
     this.tab?.update();
   }
 
   private oldProblem(): Problem | null {
-    if (!this.oldBytes || this.app.loadLocalStorage(KEEP_OLD)) return null;
+    if (!this.old || this.app.loadLocalStorage(KEEP_OLD)) return null;
     return {
       label: 'Old download',
-      detail: `This version finds the craft cards without the embedding model. Its files, ${megabytes(this.oldBytes)}, are still in the plugin’s folder. If other computers share this vault, install 0.5.0 there before you delete them.`,
-      action: 'deleteOld',
+      detail: oldDownloadText(this.old, this.oldFolder()),
+      action: 'old',
     };
   }
 
@@ -439,25 +510,33 @@ export default class WritingBetterPlugin extends Plugin {
     this.renderPanels();
   }
 
-  async deleteOld(): Promise<void> {
-    const had = this.oldBytes;
-    try {
-      const result = await this.oldDownload.remove();
-      const freed = had - await this.oldDownload.bytes();
-      const words = [freed > 0 ? `${megabytes(freed)} deleted.` : '', result === 'linked' ? 'Files behind a link were left as they are: something else can use them. Delete them yourself, or choose Keep files.' : ''].filter(Boolean).join(' ');
-      if (words) new Notice(`Writing Better: ${words}`);
-    } catch (e) {
-      const [reason] = (e instanceof Error ? e.message : String(e)).split(/, \w+ '/);
-      new Notice(`Writing Better: some files of the old download could not be deleted (${reason}). Try again after a restart.`);
-    }
-    await this.lookForOld();
+  /** In the file manager of the person's system. */
+  openOld(): void {
+    const { adapter } = this.app.vault;
+    if (adapter instanceof FileSystemAdapter) window.open(adapter.getFilePath(this.oldFolder()));
   }
 
   // ---------------------------------------------------------------------------
   // Coaching
 
-  private ports(cfg: LlmConfig): CoachPorts {
-    return { chat: (messages, schema, maxTokens) => chatJson(cfg, messages, schema, maxTokens) };
+  private ports(cfg: LlmConfig, signal?: AbortSignal): CoachPorts {
+    return {
+      chat: async (messages, schema, maxTokens) => {
+        if (!this.isStill(cfg)) throw new Changed(CHANGED);
+        return chatJson(cfg, messages, schema, maxTokens, signal);
+      },
+    };
+  }
+
+  /** Are these the server, the model and the key in the settings now? */
+  private isStill(cfg: LlmConfig): boolean {
+    const { baseUrl, model, apiKey } = this.settings;
+    return cfg.baseUrl === baseUrl && cfg.model === model && cfg.apiKey === apiKey;
+  }
+
+  /** Text goes only where the settings say, so work for another place ends at once. */
+  private endIfChanged(): void {
+    if (this.workingWith && !this.isStill(this.workingWith)) this.stopper?.abort(new Changed(CHANGED));
   }
 
   /** The editor the owner is looking at, read before anything opens. */
@@ -523,6 +602,10 @@ export default class WritingBetterPlugin extends Plugin {
     }
   }
 
+  private openFirst(): string {
+    return this.followed ? `The note “${this.followed.basename}” is closed. Open it first.` : 'Open a note first.';
+  }
+
   /** The view that shows this file, opened if it is not open. */
   private async openView(file: TFile): Promise<MarkdownView | null> {
     const open = this.viewOf(file);
@@ -536,28 +619,35 @@ export default class WritingBetterPlugin extends Plugin {
 
   private async coachAtCursor(): Promise<void> {
     const at = this.editor();
-    if (!at) return void new Notice('Open a note first.');
+    if (!at) return void new Notice(this.openFirst());
     const text = await this.textOf(at.file);
     if (text === null) return void new Notice(NOT_READY);
     const p = paragraphAt(text, at.editor.posToOffset(at.editor.getCursor()));
     if (!p) return void new Notice('Click inside a paragraph of prose first.');
-    await this.run(at.file, [p], text, 0);
+    const { paragraph, unclear } = sentIn(text)(p);
+    if (!paragraph) return void new Notice(notSent(unclear), NOTICE_MS);
+    await this.coach(at.file, [p], text, 0);
   }
 
   private async coachWholeNote(): Promise<void> {
     const at = this.editor();
-    if (!at) return void new Notice('Open a note first.');
+    if (!at) return void new Notice(this.openFirst());
     const text = await this.textOf(at.file);
     if (text === null) return void new Notice(NOT_READY);
     const seen = new Set<string>();
-    const long = paragraphs(text).filter((p) => !seen.has(p.text) && seen.add(p.text)).filter((p) => p.text.split(/\s+/).length >= MIN_WORDS);
-    if (!long.length) return void new Notice('This note has no paragraph long enough to coach.');
+    const sent = sentIn(text);
+    const isLong = (s: string) => s.split(/\s+/).length >= MIN_WORDS;
+    const all = paragraphs(text).filter((p) => isLong(p.text) && !seen.has(p.text) && seen.add(p.text));
+    const long = all.filter((p) => isLong(sent(p).paragraph));
+    const hidden = notCoached(all.filter((p) => !long.includes(p)).map((p) => reasonOf(sent(p))));
+    const also = hidden && ` ${hidden}`;
+    if (!long.length) return void new Notice(`This note has no paragraph long enough to coach.${also}`, also ? NOTICE_MS : undefined);
     const ps = long.filter((p) => !isFresh(this.store, at.file.path, p.text));
     if (!ps.length) {
-      this.setRun({ text: 'Every paragraph is already coached. Edit one, or use Coach again on its group.' });
+      this.setRun({ text: `${hidden ? 'Every other paragraph' : 'Every paragraph'} is already coached. Edit one, or use Coach again on its group.${also}` });
       return void this.openPanel();
     }
-    await this.run(at.file, ps, text, long.length - ps.length);
+    await this.coach(at.file, ps, text, long.length - ps.length, also);
   }
 
   private async askAgain(coached: string): Promise<void> {
@@ -565,74 +655,231 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   /** Coach these paragraphs as they are in the note now. */
-  private async coachAgain(file: TFile, before: string[]): Promise<void> {
+  private async coachAgain(file: TFile, before: string[], also = ''): Promise<void> {
     const text = await this.textOf(file);
     if (text === null) return void new Notice(NOT_READY);
     const now = new Set(before.map((was) => currentParagraph(text, was)?.from));
     const ps = paragraphs(text).filter((p) => now.has(p.from));
     if (!ps.length) return void new Notice('That paragraph is no longer in the note.');
-    await this.run(file, ps, text, 0);
+    const sent = sentIn(text);
+    const open = ps.filter((p) => sent(p).paragraph);
+    const [first] = ps;
+    if (!open.length) return void new Notice(notSent(first ? sent(first).unclear : null), NOTICE_MS);
+    const hidden = notCoached(ps.filter((p) => !open.includes(p)).map((p) => reasonOf(sent(p))));
+    await this.coach(file, open, text, 0, hidden ? ` ${hidden}` : also);
   }
 
-  private async run(file: TFile, ps: Paragraph[], text: string, skipped: number): Promise<void> {
-    if (this.runState.running) return void new Notice('Still coaching. Wait for it to finish, or stop it.');
-    await this.openPanel();
-    this.setRun({ running: true, stopping: false, text: 'Checking the server…', done: 0, total: ps.length });
+  /** One run at a time. It ends by itself, by a fault or by a stop, and then says what it came to. */
+  private async run(job: Job): Promise<void> {
+    if (this.runState.running) return void new Notice(BUSY);
+    // Before anything is awaited: a second press must find this one.
     const stopper = new AbortController();
     this.stopper = stopper;
     this.waiting = null;
-    const cfg = await Promise.race([this.recheck(), aborted(stopper.signal)]);
-    if (!cfg || stopper.signal.aborted) {
-      this.stopper = null;
-      if (!stopper.signal.aborted) this.waiting = { file, paragraphs: ps.map((p) => p.text) };
-      this.setRun({ running: false, stopping: false, text: stopper.signal.aborted ? 'Stopped. No text was sent.' : 'Coaching cannot start yet. See below.' });
-      return;
-    }
-    const ports = this.ports(cfg);
-    const run = Date.now();
-    let made = 0;
-    let done = 0;
-    let ending = '';
+    this.setRun({ running: true, text: 'Checking the server…', done: 0, total: job.total });
+    let text = '';
+    let cfg: LlmConfig | null = null;
     try {
-      for (const [i, p] of ps.entries()) {
-        const where = ps.length > 1 ? `Paragraph ${i + 1} of ${ps.length}: ` : '';
-        const r = await coachParagraph(ports, this.data, { title: file.basename, before: p.before, paragraph: p.text }, {
-          signal: stopper.signal,
-          onStage: (stage) => this.setRun({ text: `${where}${STAGE_TEXT[stage]}…` }),
-        });
-        if (!this.app.vault.getFileByPath(file.path)) {
-          ending = 'Stopped: the note was deleted.';
-          break;
-        }
-        const now = Date.now();
-        const notes: StoredNote[] = r.notes.map((n, k) => ({ ...n, id: `${now}-${i}-${k}-${this.saved.computer}`, paragraph: p.text, at: now }));
-        made += notes.length;
-        done++;
-        this.setRun({ done });
-        // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
-        await this.update(putCoaching(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now, run));
+      await this.openPanel();
+      cfg = await Promise.race([this.recheck(), aborted(stopper.signal)]);
+      if (stopper.signal.aborted) text = 'Stopped. No text was sent.';
+      else if (cfg) {
+        this.workingWith = cfg;
+        await job.work(cfg, stopper.signal);
+        text = job.sum('');
+      } else {
+        this.waiting = { file: job.file, again: job.again };
+        text = 'This cannot start yet. See below.';
       }
     } catch (e) {
-      if (e instanceof Stopped) {
-        ending = `Stopped after ${done} of ${ps.length} ${ps.length === 1 ? 'paragraph' : 'paragraphs'}.`;
-      } else {
-        const message = explainError(e instanceof Error ? e.message : String(e), cfg);
-        ending = `Stopped: ${message}`;
-        new Notice(`Writing Better: ${message}`);
+      if (e instanceof Changed || stopper.signal.reason instanceof Changed) text = job.sum(`Stopped: ${CHANGED}`);
+      else if (e instanceof Stopped) text = job.sum('Stopped');
+      else {
+        const message = e instanceof NotWhole ? NOT_WHOLE : e instanceof NoReading ? NO_READING : explainError(e instanceof Error ? e.message : String(e), cfg ?? this.settings);
+        text = job.sum(`Stopped: ${message}`);
+        new Notice(`Writing Better: ${message}`, NOTICE_MS);
       }
     } finally {
       this.stopper = null;
-      const notes = `${made} ${made === 1 ? 'note' : 'notes'}`;
-      const summary = ending ? `${ending}${made ? ` ${notes} so far.` : ''}` : `${notes} on ${done} ${done === 1 ? 'paragraph' : 'paragraphs'}.`;
-      const skip = skipped ? ` ${skipped} already coached, skipped.` : '';
-      this.setRun({ running: false, stopping: false, text: `${summary}${skip}` });
+      this.workingWith = null;
+      // The writer can be in another note by now.
+      this.setRun({ running: false, text: this.followed && this.followed !== job.file ? `“${job.file.basename}”: ${text}` : text });
     }
   }
 
+  private async coach(file: TFile, ps: Paragraph[], text: string, skipped: number, hidden = ''): Promise<void> {
+    const run = Date.now();
+    const sent = sentIn(text);
+    let made = 0;
+    let done = 0;
+    let isDeleted = false;
+    await this.run({
+      file,
+      total: ps.length,
+      again: () => this.coachAgain(file, ps.map((p) => p.text), hidden),
+      work: async (cfg, signal) => {
+        for (const [i, p] of ps.entries()) {
+          const where = ps.length > 1 ? `Paragraph ${i + 1} of ${ps.length}: ` : '';
+          const r = await coachParagraph(this.ports(cfg, signal), this.data, { title: file.basename, ...sent(p) }, {
+            signal,
+            onStage: (stage) => this.setRun({ text: `${where}${STAGE_TEXT[stage]}…` }),
+          });
+          isDeleted = !this.app.vault.getFileByPath(file.path);
+          if (isDeleted) return;
+          const now = Date.now();
+          const notes: StoredNote[] = r.notes.map((n, k) => ({ ...n, id: `${now}-${i}-${k}-${this.saved.computer}`, paragraph: p.text, at: now }));
+          made += notes.length;
+          done++;
+          this.setRun({ done });
+          // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
+          await this.update(putCoaching(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now, run));
+        }
+      },
+      sum: (ending) => {
+        const skip = skipped ? ` ${skipped} already coached, skipped.` : '';
+        const stop = isDeleted ? 'Stopped: the note was deleted.' : ending === 'Stopped' ? `Stopped after ${done} of ${counted(ps.length, 'paragraph')}.` : ending;
+        return `${stop ? `${stop}${made ? ` ${counted(made, 'note')} so far.` : ''}` : `${counted(made, 'note')} on ${counted(done, 'paragraph')}.`}${skip}${hidden}`;
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // The whole piece
+
+  private pieceIn(path: string, text: string): Piece {
+    window.clearTimeout(this.recount);
+    if (this.piece?.path !== path || this.piece.text !== text) this.piece = { path, text, piece: pieceOf(text) };
+    return this.piece.piece;
+  }
+
+  /** For the panel, which draws at each key. To count a long note takes many milliseconds, so while the person types it shows the last count, and counts again at a pause. */
+  private pieceShown(path: string, text: string): Piece {
+    if (this.piece?.path !== path || this.piece.text === text) return this.pieceIn(path, text);
+    window.clearTimeout(this.recount);
+    this.recount = window.setTimeout(() => {
+      this.piece = null;
+      this.renderPanels();
+    }, RECOUNT_MS);
+    return this.piece.piece;
+  }
+
+  private reader(): string {
+    return `${this.settings.baseUrl} ${this.settings.model}`;
+  }
+
+  /** What this model said of parts of the piece. After a reading that came to its end, the next one begins anew. */
+  private heardOf(piece: Piece): Map<string, Heard> {
+    const by = this.reader();
+    if (this.heard.by !== by || this.heard.parts.size > 2000) this.heard = { by, parts: new Map() };
+    const { parts } = this.heard;
+    return piece.units.every((u) => parts.has(heardKey(u))) ? new Map<string, Heard>() : parts;
+  }
+
+  /** What the button for the whole piece says about the followed note. */
+  private pieceOffer(): PieceOffer | null {
+    const cur = this.current();
+    if (!cur || cur.text === null) return null;
+    const piece = this.pieceShown(cur.path, cur.text);
+    const no = refusal(piece);
+    if (no !== null) return { canRead: false, mark: piece.mark, line: no };
+    const known = this.heardOf(piece);
+    const left = piece.units.reduce((n, u) => n + (known.has(heardKey(u)) ? 0 : u.words), 0);
+    const skipped = describeSkipped(piece.skipped);
+    const requests = requestsFor(piece, known);
+    // "All" only when it is all.
+    const words = left === piece.words && !skipped ? `all ${counted(left, 'word')}` : counted(left, 'word');
+    const lines = [
+      `Sends ${words} of this note to ${this.where()}, in ${requests > 1 ? 'about ' : ''}${counted(requests, 'request')}.`,
+      left === piece.words ? '' : `The other ${counted(piece.words - left, 'word')} were read before.`,
+      skipped ? `Not read and not sent: ${skipped} (${counted(piece.skippedWords, 'word')}).` : '',
+      unclearText(piece.unclear),
+    ];
+    return { canRead: true, mark: piece.mark, line: lines.filter(Boolean).join(' ') };
+  }
+
+  /** The model and the address, as the panel names them. */
+  private where(): string {
+    const { model, baseUrl } = this.settings;
+    return `${model} at ${baseUrl.replace(/^https?:\/\//, '').replace(/\/v1\/?$/, '')}`;
+  }
+
+  /** Before anything goes, the person can read all of it. */
+  private showSent(): void {
+    const file = this.followed;
+    let last: { text: string; to: ToSend } | null = null;
+    this.sentText?.close();
+    this.sentText = new SentText(this.app, () => {
+      const cur = this.followed === file ? this.current() : null;
+      // A closed note that has just changed is still being read from the disk.
+      if (cur?.text === null) return last?.to ?? null;
+      if (!cur) return null;
+      const where = this.where();
+      if (last?.text === cur.text && last.to.where === where) return last.to;
+      const piece = this.pieceIn(cur.path, cur.text);
+      const no = refusal(piece) ?? '';
+      const requests = no ? [] : requestsOf(Math.random, cur.basename, piece, this.heardOf(piece));
+      last = { text: cur.text, to: { where, requests, no, mark: hash([where, no, piece.mark, ...piece.units.flatMap((u) => [...u.before, u.text])].join('\n')) } };
+      return last.to;
+    });
+    this.sentText.open();
+  }
+
+  private async readWholePiece(): Promise<void> {
+    const at = this.editor();
+    if (!at) return void new Notice(this.openFirst());
+    await this.readFile(at.file);
+  }
+
+  private async readFile(file: TFile): Promise<void> {
+    if (this.runState.running) return void new Notice(BUSY);
+    const text = await this.textOf(file);
+    if (text === null) return void new Notice(NOT_READY);
+    const piece = this.pieceIn(file.path, text);
+    const no = refusal(piece);
+    if (no !== null) return void new Notice(no, NOTICE_MS);
+    if (!this.heardOf(piece).size) for (const u of piece.units) this.heard.parts.delete(heardKey(u));
+    const known = this.heard.parts;
+    let result = '';
+    await this.run({
+      file,
+      total: requestsFor(piece, known),
+      again: () => this.readFile(file),
+      work: async (cfg, signal) => {
+        const start = Date.now();
+        const heard = await outlineOf({ ...this.ports({ ...cfg, timeoutMs: PIECE_TIMEOUT_MS }, signal), random: Math.random }, file.basename, piece, {
+          signal,
+          known,
+          onStep: (done, total) => this.setRun({ done, total, text: `Reading the parts: request ${done + 1} of about ${total}. ${done ? timeLeft(((Date.now() - start) / done) * (total - done)) : 'The time that is left shows after the first answer.'}` }),
+        });
+        const now = await this.textOf(file);
+        if (signal.aborted) throw new Stopped();
+        if (!this.app.vault.getFileByPath(file.path)) {
+          result = 'Stopped: the note was deleted.';
+          return;
+        }
+        const at = Date.now();
+        const parts = piece.units.map((u, i) => {
+          const h = heard[i];
+          return { opening: openingOf(text, u), says: h?.says ?? null, ...(h ? { person: h.person, tense: h.tense } : {}) };
+        });
+        await this.update(putReading(this.store, file.path, now ?? text, { id: `${at}.w.${this.saved.computer}`, paragraph: '', ...FOR_OLDER, job: '', at, notes: [], piece: { words: piece.words, skipped: piece.skipped, mark: piece.mark, parts } }, at));
+        const unread = heard.filter((h) => h === null).length;
+        result = `Read ${unread ? `${parts.length - unread} of ` : ''}${counted(parts.length, 'part')}.${unread ? ' For the others, the model gave no usable answer.' : ''}`;
+      },
+      sum: (ending) => {
+        if (!ending) return result;
+        const parts = piece.units.length;
+        const read = piece.units.filter((u) => known.has(heardKey(u))).length;
+        // Another model does not go on from what this one said.
+        const isSame = this.heard.parts === known && this.heard.by === this.reader();
+        return `${ending === 'Stopped' ? 'Stopped.' : ending} Nothing new is shown.${read && isSame ? ` ${read} of ${counted(parts, 'part')} read. Until Obsidian closes, a new start goes on from there.` : ''}`;
+      },
+    });
+  }
+
+  /** At once, also while the model writes. Its late answer is not used. */
   private stop(): void {
-    if (!this.stopper) return;
-    this.stopper.abort();
-    this.setRun({ stopping: true });
+    this.stopper?.abort();
   }
 
   private setRun(next: Partial<RunState>): void {
@@ -766,6 +1013,7 @@ export default class WritingBetterPlugin extends Plugin {
 
   private renderPanels(): void {
     for (const view of this.panels()) view.render();
+    this.sentText?.look();
   }
 
   private select(id: string | null): void {
@@ -803,13 +1051,28 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   private async reveal(n: StoredNote): Promise<void> {
+    await this.goTo((text) => {
+      const at = anchor(n, text);
+      if (at) this.select(n.id);
+      return at;
+    });
+  }
+
+  private async revealPart(reading: Whole, part: number): Promise<void> {
+    await this.goTo((text) => {
+      const from = partsNow(reading.piece.parts, text)[part] ?? null;
+      return from === null ? null : { from, to: from + (reading.piece.parts[part]?.opening.length ?? 0) };
+    });
+  }
+
+  /** Select a place in the followed note, and go there. */
+  private async goTo(find: (text: string) => { from: number; to: number } | null): Promise<void> {
     const view = this.followed && await this.openView(this.followed);
     const text = this.followed && await this.textOf(this.followed);
     if (!view || text === null) return;
-    const at = anchor(n, text);
+    const at = find(text);
     if (!at) return;
     const range = { from: view.editor.offsetToPos(at.from), to: view.editor.offsetToPos(at.to) };
-    this.select(n.id);
     view.editor.setSelection(range.from, range.to);
     view.editor.scrollIntoView(range, true);
     this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
