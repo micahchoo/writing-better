@@ -78,7 +78,8 @@ export function highlightExtension(host: HighlightHost): { extension: Extension;
     decorations: (v) => v.decorations,
     eventHandlers: {
       click(e) {
-        const el = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('.wb-quote') : null;
+        const target = e.target as Node | null;
+        const el = target?.instanceOf(HTMLElement) ? target.closest<HTMLElement>('.wb-quote') : null;
         const id = el?.dataset.wbNote;
         const path = pathOf(this.view);
         if (id && path) host.pick(path, id);

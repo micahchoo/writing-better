@@ -67,7 +67,7 @@ body {
 .wb-setup-row + .wb-setup-row { border-top: 1px solid var(--background-modifier-border); }
 .wb-setup-words { flex: 1 1 11em; min-width: 0; }
 .wb-setup-label { font-weight: var(--font-semibold); }
-.wb-setup-detail { color: var(--text-muted); font-size: var(--font-ui-small); }
+.wb-setup-detail { color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .wb-setup-row button { flex: none; }
 
 .wb-list { padding: var(--size-4-2) var(--size-4-3) var(--size-4-6); }
@@ -100,7 +100,7 @@ body {
 .wb-note-head { display: flex; align-items: flex-start; gap: var(--size-4-1); }
 .wb-note-quote { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-muted); font-style: italic; font-size: var(--font-ui-small); text-decoration: none; }
 a.wb-note-quote { cursor: pointer; }
-a.wb-note-quote:hover { color: var(--text-normal); text-decoration: underline; text-decoration-color: var(--text-faint); }
+a.wb-note-quote:hover { color: var(--text-normal); text-decoration: underline; }
 .wb-dismiss { flex: none; margin: -2px -4px 0 0; min-width: 24px; min-height: 24px; opacity: 0; }
 .wb-note:hover .wb-dismiss, .wb-note:focus-within .wb-dismiss, .wb-note.is-active .wb-dismiss { opacity: 1; }
 

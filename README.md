@@ -50,6 +50,47 @@ You can also undo later, after a restart too. Open the note, then choose **Bring
 
 If you delete a file, its writing notes wait for 30 days. They return when a file with their paragraphs is in that place again. If you move a file outside Obsidian while Obsidian is open, its notes follow it.
 
+## Use two computers
+
+If a sync tool copies your vault, the plugin joins the writing notes of all your computers. It does not matter which computer's file arrives last, or how long a computer was offline.
+
+- Notes made on each computer stay. If you coached one paragraph on two computers, both readings are there.
+- A note that you dismissed, cleared or replaced on one computer goes on the others too. An undo also counts on all of them.
+- When you rename a file or a folder in Obsidian, the writing notes that another computer made under the old name go to the new name. If a new file takes the old name, each of the two keeps its own.
+- The server address and the model name are shared too. For each of them, the last change counts. The API key stays on each computer.
+- What was removed on another computer has no **Undo** bar here. Use **Bring back** in the **More** menu.
+- While Obsidian is open, notes from another computer appear in less than a minute after the sync tool brings the file.
+
+Install version 0.4.0 or later on every computer, in this order: let your sync tool finish, install the new version on each computer, and only then coach or dismiss notes again. What a computer does in 0.3.0 while another already has 0.4.0 can be replaced when the two sync. If that happened, see **If notes are missing after the update** below. With Obsidian Sync, turn on **Installed community plugin list**, or it does not copy the plugin's data. With other tools, include the `.obsidian` folder.
+
+A computer can be offline for years. The plugin remembers the last 10,000 writing notes and summaries that you removed, so an old file does not bring them back.
+
+What you do after you saw another computer's change always counts over that change. If two computers change the same thing before they get each other's files, the later change counts, by their clocks. So a clock that is wrong can choose the earlier change. This is true for writing notes, for an undo and for settings. If the clocks of two computers are more than 30 days apart, one of them may not offer to bring back what the other removed.
+
+Give the sync tool time to finish before you continue on another computer. If two computers rename one file in different ways, or if two files exchange names while only a part of the files has arrived, some writing notes can stay with the wrong name. Two files with the same text can also be mixed up.
+
+### If one computer still has 0.3.0
+
+Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
+
+### If notes are missing after the update
+
+Look in `.obsidian/plugins/writing-better/` on each computer for a file named `data.sync-conflict-….json`. Syncthing makes it when two computers saved at the same time, and it can hold the only copy of what was done in 0.3.0. Copy it, name the copy `data.json`, and put it in place of the `data.json` there. Its notes are added to the ones you have. Other sync tools have other names for such a file.
+
+## If a file is damaged
+
+A crash, a full disk or a conflict in git can damage a file. The plugin then keeps the damaged file, tells you its name, and continues with what its other files hold. To add notes from a backup, copy the backup's `data.json` into `.obsidian/plugins/writing-better/`. Its notes are added to the ones you have.
+
+| File in `.obsidian/plugins/writing-better/` | What it is |
+| --- | --- |
+| `data.json` | The settings and all writing notes. |
+| `notes-….jsonl` | What one computer knows. Each computer usually has up to eight of these files. After a crash, a computer can start a new set, and the old files stay. |
+| `data.damaged-….json` | A file that could not be read. The plugin does not use it. Delete it when you do not need it. |
+
+Syncthing can also leave a `data.sync-conflict-….json` here. If it was made after every computer had 0.4.0 or later, you can delete it: the same notes are in the `notes-….jsonl` files. If it is older, first make sure that no notes are missing, because it can hold the only copy.
+
+To start again with no notes, turn the plugin off, then delete `data.json` and the `notes-….jsonl` files on every computer.
+
 ## In the editor and the panel
 
 | Action | Result |
@@ -79,7 +120,9 @@ The Writing notes panel tells you when the server cannot be reached or the embed
 
 - The paragraph you coach, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. With a local server, they do not leave your machine.
 - The embedding model downloads once, on request, from Hugging Face (EmbeddingGemma) and jsDelivr (the ONNX runtime). Each file is checked against a SHA-256 hash. No writing is sent.
-- The notes are kept in the plugin's data, keyed by file path. So are the notes you removed in the last 30 days, with the paragraph each one is about. The plugin never writes to your notes.
+- The writing notes, with the paragraph each one is about, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
+- The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
+- The API key is not in these files. Obsidian keeps it on this device.
 
 ## Requirements
 

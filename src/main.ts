@@ -4,7 +4,7 @@
 // Coaching goes to plugin data keyed by path, the panel lists it and the
 // editor marks its Quotes. The note's text is never written.
 
-import { MarkdownView, Notice, Plugin, TFile, requestUrl } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
 import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import { downloadModel, missingFiles, readModel } from './assets';
 import type { Card, Family } from './cards';
@@ -13,6 +13,9 @@ import type { CoachData, CoachPorts, Stage } from './coach';
 import { Embedder } from './embedder';
 import { highlightExtension } from './highlight';
 import { anchor, currentParagraph } from './locate';
+import { removalKey } from './merge';
+import { Saved, newComputer } from './saved';
+import type { Trouble } from './saved';
 import { chatJson, checkServer, explainError } from './llm';
 import type { Fetcher, LlmConfig } from './llm';
 import { coachingAt, marksFor, stepTo } from './marks';
@@ -21,7 +24,7 @@ import { paragraphAt, paragraphs } from './paragraphs';
 import type { Paragraph } from './paragraphs';
 import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
-import { adoptMoved, clearDone, coachingsFor, describeReturn, dismiss, emptyStore, isFresh, lastRemoval, lastUndone, loadStore, putCoaching, redoReplacement, removePath, renamePath, restorePath, undoRemoval } from './store';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, followMoves, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import type { Problem, RunState } from './view';
@@ -31,6 +34,14 @@ import spaceJson from '../data/space.json';
 
 const NOT_READY = 'This note is still opening. Try again in a moment.';
 const SECRET = 'writing-better-api-key';
+/** Kept on this computer only: its name, and the files it wrote its notes to. */
+const COMPUTER = 'writing-better-computer';
+const FILES = 'writing-better-files';
+/** Damaged files the writer has not said "Got it" to. */
+const DAMAGED = 'writing-better-damaged';
+/** Obsidian does not say when a sync tool brings a file with an older date than the last save. So the plugin looks by itself. */
+const LOOK_MS = 30_000;
+const NOTICE_MS = 20_000;
 /** A paragraph shorter than this is not worth a model call when coaching a whole note. */
 const MIN_WORDS = 12;
 /** A file deleted and one created within this time can be one file, moved outside Obsidian. */
@@ -58,14 +69,12 @@ function onDisk(view: MarkdownView): string | null {
   return lastSavedData === undefined ? view.data : lastSavedData;
 }
 
-interface Saved {
-  settings?: Partial<WritingBetterSettings>;
-  store?: unknown;
-}
-
 export default class WritingBetterPlugin extends Plugin {
   override settings: WritingBetterSettings = { ...DEFAULT_SETTINGS };
-  private store: NoteStore = emptyStore();
+  private saved!: Saved;
+  private isReady = false;
+  private settling: 'no' | 'yes' | 'again' = 'no';
+  private tab: WritingBetterSettingTab | null = null;
   private data!: CoachData;
   private embedder!: Embedder;
   private refreshMarks: () => void = () => {};
@@ -102,7 +111,7 @@ export default class WritingBetterPlugin extends Plugin {
     this.registerView(VIEW_TYPE, (leaf) => new NotesView(leaf, {
       current: () => this.current(),
       run: () => this.runState,
-      problems: () => [this.missing.server, this.missing.embed].filter((p): p is Problem => p !== null),
+      problems: () => [...this.saved.troubles.map((t) => problemOf(t, this.saved.troubles)), this.missing.server, this.missing.embed].filter((p): p is Problem => p !== null),
       active: () => this.activeNote,
       familyName: (id) => familyName(id),
       coachParagraph: () => void this.coachAtCursor(),
@@ -112,11 +121,13 @@ export default class WritingBetterPlugin extends Plugin {
       clearDone: () => void this.clearDone(),
       recheck: () => void this.recheck(),
       download: () => void this.downloadModel().catch((e: unknown) => new Notice(e instanceof Error ? e.message : String(e))),
+      look: () => void this.saved.look(),
+      hideTrouble: (path) => this.saved.dismissTrouble(path),
       reveal: (n) => void this.reveal(n),
       select: (id) => this.select(id),
       dismiss: (id) => void this.dismiss(id),
       removal: () => this.removal(),
-      offersUndo: () => (this.removal()?.at ?? 0) > this.offerUndoAfter,
+      offersUndo: () => this.offersUndo(),
       undo: () => void this.undo(),
       hideUndo: () => this.hideUndo(),
       newer: () => this.followed && lastUndone(this.store, this.followed.path),
@@ -155,62 +166,181 @@ export default class WritingBetterPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.follow()));
     this.registerEvent(this.app.workspace.on('editor-change', () => this.renderPanels()));
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
-      void this.update(renamePath(this.store, old, file.path));
+      this.renamed(file, old);
       void this.restore(file);
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       if (file === this.followed) this.followed = null;
       void this.update(removePath(this.store, file.path, Date.now()));
       this.follow();
-      void this.followMoves();
+      void this.followMoves().then(() => this.settle());
     }));
     this.registerEvent(this.app.vault.on('modify', (file) => {
       if (file === this.closed?.file) this.closed = null;
       if (file === this.reading) this.reading = null;
       if (file === this.followed) this.renderPanels();
       void this.restore(file);
+      // Two files that changed names on another computer come as two changed texts.
+      if ([...leftBehind(this.store).values()].some((paths) => paths.includes(file.path))) void this.settle();
     }));
-    this.addSettingTab(new WritingBetterSettingTab(this.app, this));
+    this.tab = new WritingBetterSettingTab(this.app, this);
+    this.addSettingTab(this.tab);
+    this.registerInterval(window.setInterval(() => void this.saved.look(), LOOK_MS));
+    this.registerDomEvent(window, 'focus', () => void this.saved.look());
     this.app.workspace.onLayoutReady(() => {
+      this.isReady = true;
       this.follow();
       // Before the layout is ready, Obsidian says "create" for every file in the vault.
       this.registerEvent(this.app.vault.on('create', (file) => {
         void this.restore(file);
         if (!(file instanceof TFile) || file.extension !== 'md') return;
         this.created = [...this.created.filter((c) => Date.now() - c.at < MOVE_MS), { file, at: Date.now() }];
-        void this.followMoves();
+        void this.followMoves().then(() => this.settle());
       }));
-      for (const path of Object.keys(this.store.deleted)) void this.restore(this.app.vault.getAbstractFileByPath(path));
+      void this.settle();
     });
   }
 
   // ---------------------------------------------------------------------------
   // Persistence
 
-  private async loadSaved(): Promise<void> {
-    const raw: unknown = await this.loadData();
-    const saved = raw && typeof raw === 'object' ? (raw as Saved) : {};
-    this.settings = { ...DEFAULT_SETTINGS, ...saved.settings, apiKey: this.app.secretStorage.getSecret(SECRET) ?? '' };
-    this.store = loadStore(saved.store);
+  /** Damaged files that a notice was shown for since the start. */
+  private told = new Set<string>();
+
+  private get store(): NoteStore {
+    return this.saved.store;
   }
 
-  private async persist(): Promise<void> {
-    const { apiKey: _key, ...settings } = this.settings;
-    await this.saveData({ settings, store: this.store } satisfies Saved);
+  private async loadSaved(): Promise<void> {
+    const known: unknown = this.app.loadLocalStorage(COMPUTER);
+    const computer = typeof known === 'string' && /^[0-9a-z]{6,}$/.test(known) ? known : newComputer();
+    const remember = (name: string, files: string[]) => {
+      this.app.saveLocalStorage(COMPUTER, name);
+      this.app.saveLocalStorage(FILES, files);
+    };
+    if (computer !== known) remember(computer, []);
+    const files: unknown = this.app.loadLocalStorage(FILES);
+    const disk = this.app.vault.adapter;
+    this.saved = new Saved({
+      disk,
+      dir: this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
+      computer,
+      files: Array.isArray(files) ? files.filter((f) => typeof f === 'string') : [],
+      onFiles: remember,
+      saveData: (data) => this.saveData(data),
+      onOutside: () => this.changedOutside(),
+      onTrouble: () => this.showTrouble(),
+    });
+    const damaged = (this.app.loadLocalStorage(DAMAGED) ?? []) as Trouble[];
+    for (const t of damaged) if (await disk.exists(t.path)) this.saved.troubles.push(t);
+    this.register(() => this.saved.close());
+    await this.saved.open();
+    this.readSettings();
+    this.showTrouble();
+  }
+
+  /** The settings as the person last had them before a change. */
+  private shown: WritingBetterSettings = DEFAULT_SETTINGS;
+
+  private readSettings(): void {
+    this.settings = { ...DEFAULT_SETTINGS, ...this.saved.settings, apiKey: this.app.secretStorage.getSecret(SECRET) ?? '' };
+    this.shown = { ...this.settings };
+  }
+
+  /** Obsidian calls this when data.json was written outside Obsidian. */
+  override onExternalSettingsChange(): Promise<void> {
+    return this.saved.look();
+  }
+
+  /** Another computer's notes or settings are in. */
+  private changedOutside(): void {
+    const { baseUrl, model } = this.settings;
+    this.readSettings();
+    if (baseUrl !== this.settings.baseUrl || model !== this.settings.model) {
+      this.tab?.update();
+      void this.recheck();
+    }
+    this.refreshMarks();
+    this.renderPanels();
+    void this.settle();
+  }
+
+  private showTrouble(): void {
+    const damaged = this.saved.troubles.filter((t) => t.kind === 'damaged');
+    for (const t of damaged) {
+      if (this.told.has(t.path)) continue;
+      this.told.add(t.path);
+      // It lies over the panel, so it goes by itself. The row in the panel stays, and the notice comes again at the next start.
+      new Notice(`Writing Better: ${problemOf(t, damaged).detail}`, NOTICE_MS);
+    }
+    this.app.saveLocalStorage(DAMAGED, damaged.length ? damaged : null);
+    this.renderPanels();
   }
 
   async saveSettings(): Promise<void> {
-    this.app.secretStorage.setSecret(SECRET, this.settings.apiKey);
-    await this.persist();
+    const { apiKey, ...settings } = this.settings;
+    this.app.secretStorage.setSecret(SECRET, apiKey);
+    // Only what the person changed. A default that nobody chose, or a value from before another computer's came in, must not win.
+    const before: Record<string, unknown> = { ...this.shown };
+    this.shown = { ...this.settings };
+    this.saved.updateSettings(Object.fromEntries(Object.entries(settings).filter(([key, value]) => before[key] !== value)));
+    await this.saved.flush();
     void this.recheck();
   }
 
+  private readonly exists = (path: string) => this.app.vault.getFileByPath(path) !== null;
+
   private async update(next: NoteStore): Promise<void> {
     if (next === this.store) return;
-    this.store = next;
+    this.saved.update(beforeMoves(next, this.exists));
     this.refreshMarks();
     this.renderPanels();
-    await this.persist();
+    await this.saved.flush();
+  }
+
+  /**
+   * Bring the notes to where their files are now. Another computer can have
+   * notes for the old name of a file, or can have deleted what is still here.
+   */
+  private async settle(): Promise<void> {
+    // Until the layout is ready the vault can seem to have no files. One round at a time: each `await` below can end in another.
+    if (this.settling !== 'no') this.settling = 'again';
+    if (!this.isReady || this.settling !== 'no') return;
+    this.settling = 'yes';
+    try {
+      for (const path of Object.keys(this.store.deleted)) await this.restore(this.app.vault.getAbstractFileByPath(path));
+      for (const [from, paths] of leftBehind(this.store)) {
+        const texts = new Map<string, string>();
+        for (const path of new Set([from, ...paths])) {
+          const file = this.app.vault.getFileByPath(path);
+          const text = file && await this.app.vault.read(file).catch(() => null);
+          if (typeof text === 'string') texts.set(path, text);
+        }
+        await this.update(followMoves(this.store, from, texts));
+      }
+      await this.update(joinCopies(this.store));
+    } finally {
+      const again = (this.settling as string) === 'again';
+      this.settling = 'no';
+      if (again) void this.settle();
+    }
+  }
+
+  /** The folder that was renamed last. Obsidian tells of the folder first, then of each file in it. */
+  private folder: { from: string; to: string; told: Set<string> } | null = null;
+
+  private renamed(file: TAbstractFile, old: string): void {
+    const { folder } = this;
+    if (folder && old.startsWith(`${folder.from}/`) && file.path === folder.to + old.slice(folder.from.length) && !folder.told.has(old)) {
+      // Later, a new file can have this name and go the same way.
+      folder.told.add(old);
+      if (!coachingsFor(this.store, file.path).length) return;
+      this.refreshMarks();
+      this.renderPanels();
+    } else if (file instanceof TFolder) {
+      this.folder = { from: old, to: file.path, told: new Set() };
+      void this.update(renameFolder(this.store, old, file.path, (was, is) => this.exists(is) || this.exists(was)));
+    } else if (old.endsWith('.md') || file.path.endsWith('.md')) void this.update(renamePath(this.store, old, file.path));
   }
 
   /** Give a file that came back after a deletion the notes it had. */
@@ -230,7 +360,7 @@ export default class WritingBetterPlugin extends Plugin {
       if (now - at >= MOVE_MS || coachingsFor(this.store, file.path).length) continue;
       const text = await this.app.vault.read(file).catch(() => null);
       if (text === null) continue;
-      for (const path of gone) if (path !== file.path && !this.app.vault.getFileByPath(path)) await this.update(adoptMoved(this.store, path, file.path, text));
+      for (const path of gone) if (path !== file.path && !this.app.vault.getFileByPath(path)) await this.update(adoptMoved(this.store, path, file.path, text, this.exists));
     }
   }
 
@@ -431,12 +561,12 @@ export default class WritingBetterPlugin extends Plugin {
           break;
         }
         const now = Date.now();
-        const notes: StoredNote[] = r.notes.map((n, k) => ({ ...n, id: `${now}-${i}-${k}`, paragraph: p.text, at: now }));
+        const notes: StoredNote[] = r.notes.map((n, k) => ({ ...n, id: `${now}-${i}-${k}-${this.saved.computer}`, paragraph: p.text, at: now }));
         made += notes.length;
         done++;
         this.setRun({ done });
         // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
-        await this.update(putCoaching(this.store, file.path, text, { paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now, run));
+        await this.update(putCoaching(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now, run));
       }
     } catch (e) {
       if (e instanceof Stopped) {
@@ -496,8 +626,14 @@ export default class WritingBetterPlugin extends Plugin {
   private async undo(): Promise<void> {
     const back = this.removal();
     if (!back) return;
-    await this.change((path, text) => (this.removal() === back ? undoRemoval(this.store, path, text, Date.now()) : this.store));
-    if (this.removal() === back) return;
+    let isDone = false;
+    await this.change((path, text) => {
+      const last = lastRemoval(this.store, path);
+      if (!last || removalKey(last) !== removalKey(back)) return this.store;
+      isDone = true;
+      return undoRemoval(this.store, path, text, Date.now());
+    });
+    if (!isDone) return;
     if (back.how === 'replaced' && !this.runState.running) this.setRun({ text: 'The older notes are back. To use the newer ones, open the more menu.' });
     this.show(back);
   }
@@ -515,6 +651,12 @@ export default class WritingBetterPlugin extends Plugin {
     const panels = this.panels();
     if (first) for (const view of panels) view.showNote(first.id);
     if (!panels.length) new Notice(`Brought back ${describeReturn(back)}.`);
+  }
+
+  /** Only for what was removed on this computer and just now. What another one removed is in the More menu. */
+  private offersUndo(): boolean {
+    const last = this.removal();
+    return !!last && last.at > this.offerUndoAfter && removalKey(last).endsWith(`-${this.saved.computer}`);
   }
 
   private hideUndo(): void {
@@ -636,3 +778,26 @@ function familyName(id: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** What happened to a file, where it is and what the writer can do. */
+function problemOf(t: Trouble, all: Trouble[]): Problem {
+  // Say only that notes are safe in a file if that file was written.
+  const unsaved = all.filter((o) => o.kind === 'unsaved');
+  if (t.kind === 'damaged') {
+    const settings = t.settingsLost ? ' Check the server address and the model in the settings too.' : '';
+    return {
+      label: 'Saved notes',
+      detail: `${t.part ? `Part of ${t.name}` : t.name} could not be read. The damaged file is kept as ${t.path}. ${t.found} ${t.found === 1 ? 'note was' : 'notes were'} loaded. If notes are missing, copy a good data.json into that folder, from a backup or another computer. Its notes are added to these.${settings}`,
+      action: 'hide',
+      path: t.path,
+    };
+  }
+  // Node adds the call and the whole path to the reason. The path is here already.
+  const [reason] = t.reason.split(/, \w+ '/);
+  if (t.kind === 'locked') {
+    const beside = unsaved.length ? '' : ' New notes are saved in another file beside it.';
+    return { label: 'Saved notes', detail: `${t.path} cannot be opened or copied (${reason}). It is left as it is.${beside} Close other programs that use this file, or allow Obsidian to read it.`, action: 'look', path: t.path };
+  }
+  const isBeside = unsaved.length === 1 && t.path.endsWith('/data.json');
+  const where = isBeside ? `Your last changes are saved in another file of the plugin, but not in ${t.path} (${reason}).` : `Your last changes are not in ${t.path} (${reason}). Keep Obsidian open.`;
+  return { label: 'Saved notes', detail: `${where} Free some disk space, or allow Obsidian to write in that folder.`, action: 'look', path: t.path };
+}

@@ -14,21 +14,36 @@
 // notes of a deleted file wait for the file to come back. Both are saved with
 // the notes: a plugin update or a crash is a restart too.
 //
-// Every function returns a new store and mutates nothing. No import from
-// "obsidian".
+// A path is not the name of a file for ever. When a file is renamed, a new one
+// can take its old path. So what stands under a path also says after which
+// move from that path it came (`after`). What came before a move belongs to
+// the file that went; what came after it, to the file that has the path now.
+//
+// Every function returns a new store and mutates nothing. None of them stamps
+// anything: `stamp` in merge.ts compares the store before an act with the one
+// after. No import from "obsidian".
 
 import type { CoachNote } from './coach';
 import type { Level } from './cards';
 import { anchor, currentParagraph, paragraphHolding, wordsOf } from './locate';
+import { REMOVAL_LIMIT, coachingKey, hash, isMarked, isStamp } from './merge';
 
-export interface StoredNote extends CoachNote {
+/** When a record came to be and when it last changed: see merge.ts. */
+interface Stamped {
+  v?: string;
+  w?: string;
+}
+
+export interface StoredNote extends CoachNote, Stamped {
   id: string;
   /** The paragraph as it read when it was coached, or when a new Coaching of its other half left the note standing. */
   paragraph: string;
   at: number;
+  /** What its record says of its Coaching and file, where a merge had to put it elsewhere. */
+  home?: { in?: string; path?: string; after?: string };
 }
 
-export interface Coaching {
+export interface Coaching extends Stamped {
   /** The paragraph as it read when it was coached. */
   paragraph: string;
   sayback: string;
@@ -39,9 +54,19 @@ export interface Coaching {
   carried?: boolean;
   /** It had notes, and the writer removed the last. Without this it would say the paragraph reads well. */
   emptied?: boolean;
+  /** Names the computer that made it. Absent before 0.4.0: see `coachingKey`. A copy ends in `~` and where it was left. */
+  id?: string;
+  /** When its file was deleted. */
+  held?: number;
+  /** Not a Coaching of its own: it shows notes whose Coaching another computer removed. */
+  stray?: boolean;
+  /** The last move away from its path that was known when it came there. */
+  after?: string;
 }
 
-export interface Outcome {
+export interface Outcome extends Stamped {
+  /** The note it is about. A note has one Outcome, however many computers saw it go. Absent before 0.4.0. */
+  note?: string;
   at: number;
   source: string;
   family: string;
@@ -57,8 +82,11 @@ export interface Outcome {
  * leave, kept as a Removal that is `undone`. That one is not next in line for
  * an undo, or undo would go back and forth between the two for ever.
  */
-export interface Removal {
+export interface Removal extends Stamped {
+  id?: string;
   path: string;
+  /** As in a Coaching. */
+  after?: string;
   at: number;
   how: 'dismissed' | 'cleared' | 'replaced' | 'undone';
   /** Each Coaching that lost something, holding only the notes it lost. */
@@ -70,6 +98,17 @@ export interface Removal {
   run?: number;
 }
 
+/** A file went from one path to another, or a folder with all that is in it. */
+export interface Move {
+  from: string;
+  to: string;
+  folder?: true;
+  /** When: the stamp, which also names the move. Absent until `stamp` gives it. */
+  v?: string;
+  /** The last move away from `to` before this one. */
+  into?: string;
+}
+
 export interface NoteStore {
   byPath: Record<string, Coaching[]>;
   outcomes: Outcome[];
@@ -77,23 +116,76 @@ export interface NoteStore {
   removals: Removal[];
   /** The Coachings of deleted files, by the path each had. */
   deleted: Record<string, { at: number; coachings: Coaching[] }>;
+  /** The stamp of each record that was removed, by its key: see merge.ts. */
+  gone: Record<string, string>;
+  /** Oldest first. Another computer can still have notes for an old path. */
+  moved: Move[];
 }
 
 /** The Outcome log keeps this many, newest last. */
-const OUTCOME_LIMIT = 5000;
-const REMOVAL_LIMIT = 50;
+export const OUTCOME_LIMIT = 5000;
 /** Removals and the notes of deleted files are kept this long. */
 const KEEP_MS = 30 * 86_400_000;
+/**
+ * How many removed notes and Coachings are remembered, how many other removed
+ * records, and how many moves. A count and not a time: a computer whose clock
+ * is wrong would forget too early, and then show what was removed. Ten
+ * thousand is some years of hard use.
+ */
+const GONE_LIMIT = 10_000;
+const MOVE_LIMIT = 1000;
 
-export const emptyStore = (): NoteStore => ({ byPath: {}, outcomes: [], removals: [], deleted: {} });
+export const emptyStore = (): NoteStore => ({ byPath: {}, outcomes: [], removals: [], deleted: {}, gone: {}, moved: [] });
+
+interface Step {
+  to: string;
+  v: string;
+  into: string | undefined;
+}
+
+const movesByPath = new WeakMap<Move[], { files: Map<string, Move[]>; folders: Map<string, Move[]> }>();
+
+/** The moves that took a file away from this path, oldest first: its own, and those of the folders it was in. */
+function stepsFrom(store: NoteStore, path: string): Step[] {
+  let known = movesByPath.get(store.moved);
+  if (!known) {
+    known = { files: new Map(), folders: new Map() };
+    for (const m of store.moved) {
+      const map = m.folder ? known.folders : known.files;
+      map.set(m.from, [...(map.get(m.from) ?? []), m]);
+    }
+    movesByPath.set(store.moved, known);
+  }
+  const steps: Step[] = [];
+  const add = (all: Move[] | undefined, rest: string) => {
+    for (const m of all ?? []) if (m.v !== undefined) steps.push({ to: m.to + rest, v: m.v, into: m.into });
+  };
+  add(known.files.get(path), '');
+  if (known.folders.size) for (let i = path.lastIndexOf('/'); i > 0; i = path.lastIndexOf('/', i - 1)) add(known.folders.get(path.slice(0, i)), path.slice(i));
+  return steps.sort((a, b) => (a.v < b.v ? -1 : a.v > b.v ? 1 : 0));
+}
+
+/** The last move away from a path. Who comes there now comes after it. */
+const lastMove = (store: NoteStore, path: string): string | undefined => stepsFrom(store, path).at(-1)?.v;
+
+/** The same thing, come to its path after that move. */
+function placed<T extends Coaching | Removal>(x: T, after: string | undefined): T {
+  if (x.after === after) return x;
+  const { after: _was, ...rest } = x;
+  return (after === undefined ? rest : { ...rest, after }) as T;
+}
 
 export function coachingsFor(store: NoteStore, path: string): Coaching[] {
-  return store.byPath[path] ?? [];
+  const all = store.byPath[path] ?? [];
+  // Two computers can each take one of its notes, and then none of them saw it empty.
+  return all.every(isWorthKeeping) ? all : all.filter(isWorthKeeping);
 }
 
 export function notesFor(store: NoteStore, path: string): StoredNote[] {
   return coachingsFor(store, path).flatMap((c) => c.notes);
 }
+
+export const countNotes = (store: NoteStore) => Object.keys(store.byPath).reduce((n, path) => n + notesFor(store, path).length, 0);
 
 /** True when this exact paragraph text was coached, so a sweep can skip it. */
 export function isFresh(store: NoteStore, path: string, paragraph: string): boolean {
@@ -112,14 +204,15 @@ function outcomeOf(note: StoredNote, doc: string, at: number, dismissed = false)
   const now = currentParagraph(doc, note.paragraph);
   const delta = (now ? wordsOf(now.text).length : 0) - wordsOf(note.paragraph).length;
   const outcome = dismissed ? 'dismissed' : anchor(note, doc) ? 'left' : 'rewritten';
-  return { at, source: note.source, family: note.family, level: note.level, outcome, delta };
+  return { note: note.id, at, source: note.source, family: note.family, level: note.level, outcome, delta };
 }
 
 function withPath(store: NoteStore, path: string, next: Coaching[], logged: Outcome[] = []): NoteStore {
   const byPath = { ...store.byPath };
   if (next.length) byPath[path] = next;
   else delete byPath[path];
-  const outcomes = logged.length ? [...store.outcomes, ...logged].slice(-OUTCOME_LIMIT) : store.outcomes;
+  const again = new Set(logged.map((o) => o.note));
+  const outcomes = logged.length ? [...store.outcomes.filter((o) => o.note === undefined || !again.has(o.note)), ...logged].slice(-OUTCOME_LIMIT) : store.outcomes;
   return { ...store, byPath, outcomes };
 }
 
@@ -149,11 +242,12 @@ export function putCoaching(store: NoteStore, path: string, doc: string, coachin
     if (same || replaced.length) lost.push({ ...c, notes: replaced });
     if (!same) kept.push(replaced.length ? withNotes(c, stay) : c);
   }
-  let next = [...kept.filter(isWorthKeeping), coaching];
+  const after = lastMove(store, path);
+  let next = [...kept.filter(isWorthKeeping), placed(coaching, after)];
   for (const n of left) {
     const home = next.find((c) => c.paragraph === n.paragraph);
     if (home) next = next.map((c) => (c === home ? withNotes(c, [...c.notes, n]) : c));
-    else next.push({ paragraph: n.paragraph, sayback: '', job: '', at: n.at, notes: [n], carried: true });
+    else next.push(placed<Coaching>({ paragraph: n.paragraph, sayback: '', job: '', at: n.at, notes: [n], carried: true }, after));
   }
   if (!lost.length) return withPath(store, path, next);
   const made = [{ paragraph: coaching.paragraph, at: coaching.at }];
@@ -175,12 +269,12 @@ function remove(store: NoteStore, path: string, act: Pick<Removal, 'how' | 'made
   const joined = last && act.run !== undefined && last.run === act.run ? last : null;
   const removal: Removal = joined
     ? { ...joined, at, coachings: [...joined.coachings, ...lost], logged: [...joined.logged, ...logged], made: [...(joined.made ?? []), ...(act.made ?? [])] }
-    : { ...act, path, at, coachings: lost, logged };
+    : placed<Removal>({ ...act, path, at, coachings: lost, logged }, lastMove(store, path));
   return keepRemoval({ ...withPath(store, path, next, logged), removals: store.removals.filter((r) => r !== joined) }, removal);
 }
 
 function keepRemoval(store: NoteStore, removal: Removal): NoteStore {
-  return { ...store, removals: [...store.removals, removal].filter((r) => removal.at - r.at < KEEP_MS).slice(-REMOVAL_LIMIT) };
+  return { ...store, removals: [...store.removals, removal].slice(-REMOVAL_LIMIT) };
 }
 
 export function dismiss(store: NoteStore, path: string, id: string, doc: string, at: number): NoteStore {
@@ -195,13 +289,13 @@ export function dismiss(store: NoteStore, path: string, id: string, doc: string,
 }
 
 /** With no open note left, a Coaching has nothing to say once its paragraph is not there as it was coached. */
-const isSpent = (c: Coaching, doc: string) => !doc.includes(c.paragraph) && !c.notes.some((n) => anchor(n, doc));
+const isSaid = (c: Coaching, doc: string) => !doc.includes(c.paragraph) && !c.notes.some((n) => anchor(n, doc));
 
 /** What clearing would take: each Coaching with a note whose Quote is gone, or with nothing left to say. */
 export function donePart(coachings: Coaching[], doc: string): Coaching[] {
   return coachings.flatMap((c) => {
     const notes = c.notes.filter((n) => !anchor(n, doc));
-    return notes.length || isSpent(c, doc) ? [{ ...c, notes }] : [];
+    return notes.length || isSaid(c, doc) ? [{ ...c, notes }] : [];
   });
 }
 
@@ -210,7 +304,7 @@ export function clearDone(store: NoteStore, path: string, doc: string, at: numbe
   const all = coachingsFor(store, path);
   const lost = donePart(all, doc);
   if (!lost.length) return store;
-  const next = all.filter((c) => !isSpent(c, doc)).map((c) => (c.notes.every((n) => anchor(n, doc)) ? c : withNotes(c, c.notes.filter((n) => anchor(n, doc)))));
+  const next = all.filter((c) => !isSaid(c, doc)).map((c) => (c.notes.every((n) => anchor(n, doc)) ? c : withNotes(c, c.notes.filter((n) => anchor(n, doc)))));
   return remove(store, path, { how: 'cleared' }, next.filter(isWorthKeeping), lost, doc, at);
 }
 
@@ -223,38 +317,80 @@ function putBack(list: Coaching[], back: Coaching, doc: string): Coaching[] {
   return list.map((c) => (c === home && missing.length ? withNotes(c, [...c.notes, ...missing]) : c));
 }
 
-/** The newest removal in this file, which is what an undo would bring back. */
-export function lastRemoval(store: NoteStore, path: string): Removal | null {
-  return store.removals.filter((r) => r.path === path && r.how !== 'undone').at(-1) ?? null;
+/** The Coachings of all other paths, also of deleted files. */
+const elsewhereThan = (store: NoteStore, path: string): Coaching[] =>
+  [...Object.entries(store.byPath), ...Object.entries(store.deleted).map(([p, d]) => [p, d.coachings] as const)].flatMap(([p, all]) => (p === path ? [] : all));
+
+/**
+ * What a Removal gives back, with `store` ready to take it. A Coaching stands
+ * in one place only. If this one waits here for its file, all of it comes. If
+ * it went to another file meanwhile, what comes back here is a new one.
+ */
+function giveBack(store: NoteStore, path: string, lost: Coaching[], after: string | undefined): { store: NoteStore; back: Coaching[] } {
+  const others = elsewhereThan(store, path);
+  const elsewhere = new Set(others.map(coachingKey));
+  const standing = new Set(others.flatMap((c) => c.notes.map((n) => n.id)));
+  const held = store.deleted[path]?.coachings ?? [];
+  const keys = new Set(lost.map(coachingKey));
+  const back = lost.map((c) => {
+    const key = coachingKey(c);
+    const { held: _held, ...waiting } = held.find((h) => coachingKey(h) === key) ?? { ...c, notes: [] };
+    const all = { ...waiting, notes: [...c.notes.filter((n) => !standing.has(n.id)), ...waiting.notes.filter((n) => !c.notes.some((m) => m.id === n.id))] };
+    return placed(elsewhere.has(key) ? { ...all, id: `${key}.${hash(path)}` } : all, after);
+  });
+  const isWaiting = held.some((h) => keys.has(coachingKey(h)));
+  return { store: isWaiting ? { ...store, deleted: withHeld(store.deleted, path, held.filter((h) => !keys.has(coachingKey(h)))) } : store, back };
 }
+
+/** Two computers can remove the same note. When one undoes that, the other's Removal has nothing left to bring back, here or in the file it went to. */
+function isSpent(store: NoteStore, r: Removal): boolean {
+  const lost = r.coachings.flatMap((c) => c.notes);
+  if (!lost.length) return false;
+  const standing = new Set([...coachingsFor(store, r.path), ...elsewhereThan(store, r.path)].flatMap((c) => c.notes.map((n) => n.id)));
+  return lost.every((n) => standing.has(n.id));
+}
+
+function newest(store: NoteStore, path: string, isUndone: boolean): Removal | null {
+  for (let i = store.removals.length - 1; i >= 0; i--) {
+    const r = store.removals[i];
+    if (r && r.path === path && (r.how === 'undone') === isUndone && !isSpent(store, r)) return r;
+  }
+  return null;
+}
+
+/** The newest removal in this file, which is what an undo would bring back. */
+export const lastRemoval = (store: NoteStore, path: string) => newest(store, path, false);
 
 /** The newer Coachings that the last undo of a replacement took out, which `redoReplacement` brings back. */
-export function lastUndone(store: NoteStore, path: string): Removal | null {
-  return store.removals.filter((r) => r.path === path && r.how === 'undone').at(-1) ?? null;
-}
+export const lastUndone = (store: NoteStore, path: string) => newest(store, path, true);
 
-export function undoRemoval(store: NoteStore, path: string, doc: string, at = Date.now()): NoteStore {
-  const last = lastRemoval(store, path);
-  if (!last) return store;
-  const outcomes = [...store.outcomes];
+export function undoRemoval(was: NoteStore, path: string, doc: string, at = Date.now()): NoteStore {
+  const last = lastRemoval(was, path);
+  if (!last) return was;
+  const { store, back: returning } = giveBack(was, path, last.coachings, last.after);
+  const back = new Set(last.logged.map((o) => o.note));
+  const outcomes = store.outcomes.filter((o) => o.note === undefined || !back.has(o.note));
   for (const o of last.logged) {
+    // 0.3.0 did not say which note an Outcome is about.
+    if (o.note !== undefined) continue;
     const i = outcomes.map((x) => x.at === o.at && x.source === o.source && x.family === o.family && x.level === o.level && x.outcome === o.outcome && x.delta === o.delta).lastIndexOf(true);
     if (i >= 0) outcomes.splice(i, 1);
   }
   const isNewer = (c: Coaching) => last.made?.some((m) => m.paragraph === c.paragraph && m.at === c.at) ?? false;
   const now = coachingsFor(store, path);
   const newer = now.filter(isNewer);
-  const back = last.coachings.reduce((list, c) => putBack(list, c, doc), now.filter((c) => !isNewer(c)));
-  const undone = { ...withPath(store, path, back), outcomes, removals: store.removals.filter((r) => r !== last) };
-  return newer.length ? keepRemoval(undone, { path, at, how: 'undone', coachings: newer, logged: [] }) : undone;
+  const together = returning.reduce((list, c) => putBack(list, c, doc), now.filter((c) => !isNewer(c)));
+  const undone = { ...withPath(store, path, together), outcomes, removals: store.removals.filter((r) => r !== last) };
+  return newer.length ? keepRemoval(undone, placed<Removal>({ path, at, how: 'undone', coachings: newer, logged: [] }, lastMove(store, path))) : undone;
 }
 
 /** Take the newer Coachings after all. This is a replacement again, so it can be undone again. */
 export function redoReplacement(store: NoteStore, path: string, doc: string, at: number): NoteStore {
   const last = lastUndone(store, path);
   if (!last) return store;
-  const without = { ...store, removals: store.removals.filter((r) => r !== last) };
-  return last.coachings.reduce((s, c) => putCoaching(s, path, doc, c, at), without);
+  const { store: ready, back } = giveBack(store, path, last.coachings, last.after);
+  const without = { ...ready, removals: ready.removals.filter((r) => r !== last) };
+  return back.reduce((s, c) => putCoaching(s, path, doc, c, at), without);
 }
 
 const QUOTE_SHOWN = 40;
@@ -294,13 +430,154 @@ export function describeReturn(r: Removal): string {
   return r.how === 'dismissed' ? `“${shorten(first.quote)}”` : counted(notes.length, RETURNING[r.how]);
 }
 
+const moveOf = (from: string, to: string, into: string | undefined, folder?: true): Move => ({ from, to, ...(folder ? { folder } : {}), ...(into === undefined ? {} : { into }) });
+
+/** Also for a file that has no notes here: another computer can have some for its old name. */
 export function renamePath(store: NoteStore, from: string, to: string): NoteStore {
-  const moved = store.byPath[from];
-  const removals = store.removals.some((r) => r.path === from) ? store.removals.map((r) => (r.path === from ? { ...r, path: to } : r)) : store.removals;
-  if (!moved) return removals === store.removals ? store : { ...store, removals };
-  const byPath = { ...store.byPath, [to]: moved };
-  delete byPath[from];
-  return { ...store, byPath, removals };
+  const coachings = store.byPath[from];
+  const into = lastMove(store, to);
+  const removals = store.removals.some((r) => r.path === from) ? store.removals.map((r) => (r.path === from ? placed({ ...r, path: to }, into) : r)) : store.removals;
+  let { byPath } = store;
+  if (coachings) {
+    byPath = { ...byPath, [to]: [...(byPath[to] ?? []), ...coachings.map((c) => placed(c, into))] };
+    delete byPath[from];
+  }
+  return { ...store, byPath, removals, moved: [...store.moved, moveOf(from, to, into)] };
+}
+
+/** One move, however many files are in the folder. Notes can be here before their file is: then the file did not move, and `went` says so. */
+export function renameFolder(store: NoteStore, from: string, to: string, went: (was: string, is: string) => boolean): NoteStore {
+  const isIn = (path: string, folder: string) => path.startsWith(`${folder}/`);
+  const nowAt = (path: string) => to + path.slice(from.length);
+  const goes = (path: string) => isIn(path, from) && went(path, nowAt(path));
+  let into: string | undefined;
+  for (const m of store.moved) if ((m.from === to || isIn(m.from, to) || (m.folder && isIn(to, m.from))) && (m.v ?? '') > (into ?? '')) into = m.v;
+  const byPath = { ...store.byPath };
+  for (const [path, list] of Object.entries(store.byPath)) {
+    if (!goes(path)) continue;
+    delete byPath[path];
+    byPath[nowAt(path)] = [...(byPath[nowAt(path)] ?? []), ...list.map((c) => placed(c, into))];
+  }
+  const removals = store.removals.map((r) => (goes(r.path) ? placed({ ...r, path: nowAt(r.path) }, into) : r));
+  return { ...store, byPath, removals, moved: [...store.moved, moveOf(from, to, into, true)] };
+}
+
+interface Place {
+  path: string;
+  after: string | undefined;
+}
+
+/**
+ * Where a file can be now that had this path after that move, the likeliest
+ * first: along the oldest move that followed, as far as it leads. The later
+ * ones are of files that took the path since.
+ */
+function placesSince(store: NoteStore, { path, after }: Place, seen = new Set<string>()): Place[] {
+  const places: Place[] = [];
+  for (const { to, v, into } of stepsFrom(store, path)) {
+    // A folder move is one move for many files, so what was seen is a move of this path.
+    if (v <= (after ?? '') || seen.has(`${v} ${path}`)) continue;
+    seen.add(`${v} ${path}`);
+    const next = { path: to, after: into };
+    places.push(...placesSince(store, next, seen), next);
+  }
+  return places;
+}
+
+/**
+ * The last move away from a path that has happened in this vault. The news of
+ * a move can come before the file does. Then the file that still has the old
+ * name is the one that will go, and what is done there now is before that move.
+ */
+function lastMoveHere(store: NoteStore, path: string, exists: (path: string) => boolean): string | undefined {
+  const steps = stepsFrom(store, path);
+  while (steps.length && !placesSince(store, { path, after: steps.at(-2)?.v }).some((p) => exists(p.path))) steps.pop();
+  return steps.at(-1)?.v;
+}
+
+/** What the writer just did, dated by the moves that have happened here. It has no stamp yet. */
+export function beforeMoves(store: NoteStore, exists: (path: string) => boolean): NoteStore {
+  if (!store.moved.length) return store;
+  const place = <T extends Coaching | Removal>(x: T, path: string): T => {
+    return x.v !== undefined || x.after === undefined ? x : placed(x, lastMoveHere(store, path, exists));
+  };
+  let { byPath } = store;
+  for (const [path, all] of Object.entries(byPath)) {
+    const next = all.map((c) => place(c, path));
+    if (next.some((c, i) => c !== all[i])) byPath = { ...byPath, [path]: next };
+  }
+  const removals = store.removals.map((r) => place(r, r.path));
+  return byPath !== store.byPath || removals.some((r, i) => r !== store.removals[i]) ? { ...store, byPath, removals } : store;
+}
+
+const isCopyName = (key: string) => key.includes('~');
+const isCopy = (c: Coaching) => isCopyName(c.id ?? '');
+/** Copies are only made by `adoptMoved`, which adds the last `~` part. */
+const originalOf = (key: string) => key.slice(0, key.lastIndexOf('~'));
+/** What a copy was made of, the nearest first: that can be a copy too. */
+const originsOf = (key: string): string[] => (isCopyName(key) ? [originalOf(key), ...originsOf(originalOf(key))] : []);
+/**
+ * Was it removed before that time? All that it came from must be gone. A copy
+ * also goes when it stands beside its original, and nobody removed that.
+ */
+const isOriginGone = (store: NoteStore, kind: 'c' | 'n', key: string, before = '~') => originsOf(key).every((k) => (store.gone[`${kind}:${k}`] ?? '~') < before);
+
+/** The paths that hold something of a file that went elsewhere, each with where that can be. */
+export function leftBehind(store: NoteStore): Map<string, string[]> {
+  const left = new Map<string, string[]>();
+  if (!store.moved.length) return left;
+  for (const from of new Set([...Object.keys(store.byPath), ...Object.keys(store.deleted), ...store.removals.map((r) => r.path)])) {
+    if (!stepsFrom(store, from).length) continue;
+    const here = [...(store.byPath[from] ?? []), ...(store.deleted[from]?.coachings ?? [])].filter((c) => !isCopy(c));
+    const afters = new Set([...here, ...store.removals.filter((r) => r.path === from)].map((x) => x.after));
+    const paths = new Set([...afters].flatMap((after) => placesSince(store, { path: from, after })).map((p) => p.path));
+    if ([...paths].some((p) => p !== from)) left.set(from, [...paths]);
+  }
+  return left;
+}
+
+/**
+ * Another computer still had a file under its old name, and coached it there
+ * or removed notes. All that goes where the file went, if it fits the text
+ * there: `texts` has the files that exist, by path, also the one at `from`.
+ */
+export function followMoves(store: NoteStore, from: string, texts: ReadonlyMap<string, string>): NoteStore {
+  const goalOf = (x: { after?: string }, coachings: Coaching[], isSure: boolean): Place | undefined => {
+    const places = placesSince(store, { path: from, after: x.after });
+    const fits = (path: string) => coachings.some((c) => currentParagraph(texts.get(path) ?? '', c.paragraph));
+    const fitting = places.find((p) => fits(p.path));
+    const goal = fitting ?? (isSure && !fits(from) && places[0] && texts.has(places[0].path) ? places[0] : undefined);
+    // The file can have come back to its old name.
+    return goal?.path === from ? undefined : goal;
+  };
+  const byPath = { ...store.byPath };
+  const goes = (c: Coaching): boolean => {
+    const goal = isCopy(c) ? undefined : goalOf(c, [c], false);
+    if (goal) byPath[goal.path] = [...(byPath[goal.path] ?? []), placed(c, goal.after)];
+    return goal !== undefined;
+  };
+  const standing = store.byPath[from] ?? [];
+  const held = store.deleted[from]?.coachings ?? [];
+  const stay = standing.filter((c) => !goes(c));
+  const wait = held.filter((c) => !goes(c));
+  const removals = store.removals.map((r) => {
+    // What was cleared need not be in the text any more. Before 0.4.0 a Removal did not say which file it is of.
+    const goal = r.path === from ? goalOf(r, r.coachings, r.id !== undefined) : undefined;
+    return goal ? placed({ ...r, path: goal.path }, goal.after) : r;
+  });
+  const isSame = stay.length === standing.length && wait.length === held.length && removals.every((r, i) => r === store.removals[i]);
+  if (isSame) return store;
+  if (stay.length) byPath[from] = stay;
+  else delete byPath[from];
+  return { ...store, byPath, removals, deleted: held.length ? withHeld(store.deleted, from, wait) : store.deleted };
+}
+
+function withHeld(deleted: NoteStore['deleted'], path: string, coachings: Coaching[]): NoteStore['deleted'] {
+  const next = { ...deleted };
+  const was = next[path];
+  if (was && coachings.length) next[path] = { ...was, coachings };
+  else delete next[path];
+  return next;
 }
 
 /** The file was deleted. Its Coachings wait under its path: a sync, a git checkout or the trash can bring it back. */
@@ -321,58 +598,175 @@ export function restorePath(store: NoteStore, path: string, doc: string): NoteSt
   if (!held) return store;
   const fits = held.coachings.filter((c) => currentParagraph(doc, c.paragraph));
   if (!fits.length) return store;
-  const deleted = { ...store.deleted };
-  const waiting = held.coachings.filter((c) => !fits.includes(c));
-  if (waiting.length) deleted[path] = { ...held, coachings: waiting };
-  else delete deleted[path];
-  return { ...withPath(store, path, fits.reduce((list, c) => putBack(list, c, doc), coachingsFor(store, path))), deleted };
+  const deleted = withHeld(store.deleted, path, held.coachings.filter((c) => !fits.includes(c)));
+  const here = coachingsFor(store, path);
+  // The file can have gone and come back with its notes, and then the copies left here are of these.
+  const isHere = (c: Coaching) => here.some((h) => originsOf(coachingKey(c)).includes(coachingKey(h)));
+  const back = fits.filter((c) => !isHere(c)).map((c) => lessRemoved(store, c)).filter((c) => c !== null);
+  return { ...withPath(store, path, back.reduce((list, c) => putBack(list, c, doc), here)), deleted };
+}
+
+/** A copy less the notes that were removed from its original: all, or those removed before it was made. Null if nothing is left. */
+function lessRemoved(store: NoteStore, c: Coaching, isAll = true): Coaching | null {
+  if (!isCopy(c)) return c;
+  const notes = c.notes.filter((n) => !isCopyName(n.id) || !isOriginGone(store, 'n', n.id, isAll ? undefined : n.v));
+  if (!isOriginGone(store, 'c', coachingKey(c), isAll ? undefined : c.v)) return notes.length === c.notes.length ? c : withNotes(c, notes);
+  return notes.length ? { ...withNotes(c, notes), sayback: '', job: '', carried: true } : null;
+}
+
+/**
+ * Copies and originals can meet when a file moved and moved back, or when
+ * two computers did not know the same. Where both stand, or the original
+ * waits for a file while its copy stands, the original stands. It goes
+ * without the notes that were removed from the copy. A copy never says what
+ * was removed before it was made.
+ */
+export function joinCopies(store: NoteStore): NoteStore {
+  let next = store;
+  const waiting = new Map(Object.entries(store.deleted).flatMap(([path, d]) => d.coachings.filter((c) => !isCopy(c)).map((c) => [coachingKey(c), { path, c }] as const)));
+  for (const [path, all] of Object.entries(store.byPath)) {
+    if (!all.some((c) => isCopy(c) || c.notes.some((n) => isCopyName(n.id)))) continue;
+    const less = (c: Coaching, copy: Coaching): Coaching => {
+      const mark = coachingKey(copy).slice(coachingKey(c).length);
+      const notes = c.notes.filter((n) => store.gone[`n:${n.id}${mark}`] === undefined);
+      return notes.length === c.notes.length ? c : withNotes(c, notes);
+    };
+    const here = new Map(all.map((c) => [coachingKey(c), c]));
+    const isBack = (c: Coaching) => placesSince(store, { path, after: c.after }).some((p) => p.path === path);
+    const removed = store.removals.flatMap((r) => (r.path === path ? r.coachings : []));
+    let joined = all.flatMap((c) => {
+      if (!isCopy(c)) return all.filter((o) => originsOf(coachingKey(o)).includes(coachingKey(c))).reduce(less, c);
+      const original = originalOf(coachingKey(c));
+      if (originsOf(coachingKey(c)).some((k) => here.has(k))) return [];
+      const wait = waiting.get(original);
+      if (wait) {
+        waiting.delete(original);
+        // They change places, for the other file can still come back.
+        const held = (next.deleted[wait.path]?.coachings ?? []).map((h) => (h === wait.c ? { ...c, ...(wait.c.held === undefined ? {} : { held: wait.c.held }) } : h));
+        next = { ...next, deleted: withHeld(next.deleted, wait.path, held) };
+        const { held: _held, ...back } = wait.c;
+        return placed(less(back, c), c.after);
+      }
+      // The original stood here too, on another computer, if the file came back or if it was removed here.
+      return lessRemoved(store, c, isBack(c) || removed.some((x) => coachingKey(x) === original)) ?? [];
+    });
+    // A note can also have come alone, into a Coaching of the same words.
+    const ids = new Set(joined.flatMap((c) => c.notes.map((n) => n.id)));
+    const isDouble = (c: Coaching, n: StoredNote): boolean => {
+      if (!isCopyName(n.id)) return false;
+      const original = originalOf(n.id);
+      return originsOf(n.id).some((id) => ids.has(id)) || isOriginGone(store, 'n', n.id, n.v)
+        || (isBack(c) && isOriginGone(store, 'n', n.id))
+        || (store.gone[`n:${original}`] !== undefined && removed.some((x) => x.notes.some((m) => m.id === original)));
+    };
+    joined = joined.map((c) => (c.notes.some((n) => isDouble(c, n)) ? withNotes(c, c.notes.filter((n) => !isDouble(c, n))) : c)).filter(isWorthKeeping);
+    if (joined.length !== all.length || joined.some((c, i) => c !== all[i])) next = withPath(next, path, joined);
+  }
+  return next;
 }
 
 /**
  * A file that has no Coachings appeared just as another was deleted: it was
  * moved outside Obsidian. If it holds most of the coached paragraphs as they
- * were, it gets a copy. The deleted file keeps its own, in case it returns.
+ * were, it gets them. The deleted file keeps a copy, in case it returns. The
+ * copies have names of their own, the same on each computer that sees the
+ * move, so that no note is in two places and none is copied twice.
  */
-export function adoptMoved(store: NoteStore, from: string, to: string, doc: string): NoteStore {
+export function adoptMoved(store: NoteStore, from: string, to: string, doc: string, exists: (path: string) => boolean = () => true): NoteStore {
   const held = store.deleted[from]?.coachings ?? [];
   const fits = held.filter((c) => doc.includes(c.paragraph));
-  if (!fits.length || fits.length * 2 < held.length || store.byPath[to]) return store;
-  return withPath(store, to, held.filter((c) => currentParagraph(doc, c.paragraph)));
+  if (!fits.length || fits.length * 2 < held.length || coachingsFor(store, to).length) return store;
+  const going = held.filter((c) => currentParagraph(doc, c.paragraph));
+  const mark = `~${hash(from)}`;
+  const copy = (c: Coaching): Coaching => ({ ...c, id: coachingKey(c) + mark, notes: c.notes.map((n) => ({ ...n, id: n.id + mark })) });
+  const into = lastMoveHere(store, to, exists);
+  const removals = store.removals.map((r) => (r.path === from ? placed({ ...r, path: to }, into) : r));
+  return { ...withPath(store, to, going.map((c) => placed(c, into))), removals, deleted: withHeld(store.deleted, from, held.map((c) => (going.includes(c) ? copy(c) : c))), moved: [...store.moved, moveOf(from, to, into)] };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const isNote = (v: unknown): v is StoredNote => isObject(v) && typeof v.id === 'string' && typeof v.quote === 'string' && typeof v.paragraph === 'string';
 
-/** The Coachings of a saved list that can be shown. One damaged entry must not take the panel down with it. */
-function readable(list: unknown[]): Coaching[] {
-  return list.filter((c): c is Coaching => isObject(c) && typeof c.paragraph === 'string' && Array.isArray(c.notes))
-    .map((c) => ({ ...c, notes: (c.notes as unknown[]).filter(isNote) }));
+export interface Loaded {
+  store: NoteStore;
+  /** Something in it could not be read, and is not in the store. */
+  damaged: boolean;
+  /** A version that knows no other computers saved it: before 0.4.0. */
+  unstamped: boolean;
+}
+
+/** The newest entries of `all`, by stamp. */
+const newestOf = <T>(all: T[], limit: number, stampOf: (x: T) => string): T[] => [...all].sort((a, b) => (stampOf(a) < stampOf(b) ? 1 : -1)).slice(0, limit);
+
+/** The store less what is past its time. The same store if nothing is. Nobody removed it, so it leaves no trace. */
+export function tidy(store: NoteStore, now = Date.now()): NoteStore {
+  const isInTime = (at: number) => now - at < KEEP_MS;
+  let next = store;
+  if (!store.removals.every((r) => isInTime(r.at))) next = { ...next, removals: store.removals.filter((r) => isInTime(r.at)) };
+  for (const [path, { at, coachings }] of Object.entries(store.deleted)) {
+    const kept = coachings.filter((c) => isInTime(c.held ?? at));
+    if (kept.length < coachings.length) next = { ...next, deleted: withHeld(next.deleted, path, kept) };
+  }
+  // The oldest make room, as in `keepRemoval`: two computers can have 50 each.
+  if (next.removals.length > REMOVAL_LIMIT) next = { ...next, removals: next.removals.slice(-REMOVAL_LIMIT) };
+  const gone = Object.entries(store.gone);
+  if (gone.length > GONE_LIMIT) {
+    const kept = [gone.filter(([key]) => isMarked(key)), gone.filter(([key]) => !isMarked(key))].flatMap((all) => (all.length > GONE_LIMIT ? newestOf(all, GONE_LIMIT, ([, v]) => v) : all));
+    if (kept.length < gone.length) next = { ...next, gone: Object.fromEntries(kept) };
+  }
+  if (store.moved.length > MOVE_LIMIT) next = { ...next, moved: store.moved.slice(-MOVE_LIMIT) };
+  return next;
 }
 
 /**
- * The store as saved. 0.1.0 kept a flat list of notes per path; each list
- * becomes one Coaching per paragraph, with no Sayback because none was kept.
+ * The store as saved. 0.1.0 kept a flat list of
+ * notes per path; each list becomes one Coaching per paragraph, with no
+ * Sayback because none was kept. One damaged entry must not take the panel
+ * down with it, and must not go unsaid either.
  */
-export function loadStore(raw: unknown, now = Date.now()): NoteStore {
-  if (!isObject(raw) || !isObject(raw.byPath)) return emptyStore();
-  const byPath: Record<string, Coaching[]> = {};
-  for (const [path, list] of Object.entries(raw.byPath)) {
-    if (!Array.isArray(list) || !list.length) continue;
-    const first: unknown = list[0];
-    if (isObject(first) && Array.isArray(first.notes)) {
-      byPath[path] = readable(list);
+export function readStore(raw: unknown): Loaded {
+  const store = emptyStore();
+  const unstamped = !isObject(raw) || raw.gone === undefined;
+  if (raw === undefined) return { store, damaged: false, unstamped };
+  let damaged = false;
+  const sound = <T>(value: T, ok: boolean): T | null => {
+    if (!ok) damaged = true;
+    return ok ? value : null;
+  };
+  const object = (v: unknown) => (v === undefined ? {} : sound(v, isObject(v)) as Record<string, unknown> | null) ?? {};
+  const list = (v: unknown) => (v === undefined ? [] : sound(v, Array.isArray(v)) as unknown[] | null) ?? [];
+  const notes = (v: unknown) => list(v).filter((n): n is StoredNote => sound(n, isNote(n)) !== null);
+  const coachings = (v: unknown) => list(v).filter((c): c is Coaching => sound(c, isObject(c) && typeof c.paragraph === 'string' && Array.isArray(c.notes)) !== null).map((c) => ({ ...c, notes: notes(c.notes) }));
+
+  const from = object(raw);
+  sound(raw, !isObject(raw) || raw.byPath !== undefined);
+  for (const [path, saved] of Object.entries(object(from.byPath))) {
+    const all = list(saved);
+    if (!all.length) continue;
+    if (all.some((c) => isObject(c) && Array.isArray(c.notes)) || !all.some(isNote)) {
+      store.byPath[path] = coachings(all);
       continue;
     }
     const groups = new Map<string, StoredNote[]>();
-    for (const n of list.filter(isNote)) groups.set(n.paragraph, [...(groups.get(n.paragraph) ?? []), n]);
-    byPath[path] = [...groups].map(([paragraph, notes]) => ({ paragraph, sayback: '', job: '', at: notes[0]?.at ?? 0, notes }));
+    for (const n of notes(all)) groups.set(n.paragraph, [...(groups.get(n.paragraph) ?? []), n]);
+    store.byPath[path] = [...groups].map(([paragraph, own]) => ({ paragraph, sayback: '', job: '', at: own[0]?.at ?? 0, notes: own }));
   }
-  const isKept = (v: unknown): v is Record<string, unknown> & { at: number; coachings: unknown[] } => isObject(v) && typeof v.at === 'number' && now - v.at < KEEP_MS && Array.isArray(v.coachings);
-  const isRemoval = (v: unknown): v is Removal => isObject(v) && isKept(v) && typeof v.path === 'string' && Array.isArray(v.logged) && (v.made === undefined || Array.isArray(v.made));
-  const removals = (Array.isArray(raw.removals) ? (raw.removals as unknown[]) : []).filter(isRemoval)
-    .map((r): Removal => ({ ...r, coachings: readable(r.coachings), logged: r.logged.filter((o) => isObject(o)) }));
-  const deleted: NoteStore['deleted'] = {};
-  for (const [path, held] of Object.entries(isObject(raw.deleted) ? raw.deleted : {})) if (isKept(held)) deleted[path] = { at: held.at, coachings: readable(held.coachings) };
-  return { byPath, outcomes: Array.isArray(raw.outcomes) ? (raw.outcomes as Outcome[]) : [], removals, deleted };
+  const isRemoval = (v: unknown): v is Removal => isObject(v) && typeof v.at === 'number' && Array.isArray(v.coachings) && typeof v.path === 'string' && Array.isArray(v.logged) && (v.made === undefined || Array.isArray(v.made));
+  store.removals = list(from.removals).filter((r): r is Removal => sound(r, isRemoval(r)) !== null)
+    .map((r) => ({ ...r, coachings: coachings(r.coachings), logged: r.logged.filter((o) => sound(o, isObject(o)) !== null) }));
+  for (const [path, held] of Object.entries(object(from.deleted))) {
+    if (!isObject(held) || typeof held.at !== 'number' || !Array.isArray(held.coachings)) {
+      damaged = true;
+      continue;
+    }
+    const kept = coachings(held.coachings);
+    if (kept.length) store.deleted[path] = { at: held.at, coachings: kept };
+  }
+  store.outcomes = list(from.outcomes).filter((o): o is Outcome => sound(o, isObject(o) && typeof o.at === 'number') !== null);
+  for (const [key, v] of Object.entries(object(from.gone))) if (sound(v, isStamp(v)) !== null) store.gone[key] = v as string;
+  store.moved = list(from.moved).filter((m): m is Move => sound(m, isObject(m) && typeof m.from === 'string' && typeof m.to === 'string' && isStamp(m.v)) !== null);
+  return { store, damaged, unstamped };
 }
+
+export const loadStore = (raw: unknown, now?: number): NoteStore => tidy(readStore(raw).store, now);

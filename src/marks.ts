@@ -36,7 +36,10 @@ export function marksFor(coachings: Coaching[], doc: string, active: string | nu
       marks.push({ id: n.id, ...at, level: n.level, diagnosis: n.diagnosis, move: n.move, active: n.id === active });
     }
     const home = currentParagraph(doc, c.paragraph);
-    if (home) badges.push({ from: home.from, count });
+    // Two computers can each have coached one paragraph.
+    const same = home && badges.find((b) => b.from === home.from);
+    if (same) same.count += count;
+    else if (home) badges.push({ from: home.from, count });
   }
   marks.sort((a, b) => a.from - b.from);
   badges.sort((a, b) => a.from - b.from);

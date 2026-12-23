@@ -78,13 +78,13 @@ describe('Outcomes', () => {
     let s = putCoaching(emptyStore(), 'a.md', DOC, coaching(P1, [note('before dawn'), note('a very important moment')]), 1);
     s = dismiss(s, 'a.md', 'before dawn', DOC, 5);
     expect(notesFor(s, 'a.md').map((n) => n.id)).toEqual(['a very important moment']);
-    expect(s.outcomes).toEqual([{ at: 5, source: 'own', family: 'presence', level: 'idea', outcome: 'dismissed', delta: 0 }]);
+    expect(s.outcomes).toEqual([{ note: 'before dawn', at: 5, source: 'own', family: 'presence', level: 'idea', outcome: 'dismissed', delta: 0 }]);
   });
   test('clearing done notes logs each rewritten with its word delta, and keeps open ones', () => {
     let s = putCoaching(emptyStore(), 'a.md', DOC, coaching(P1, [note('before dawn'), note('a very important moment')]), 1);
     s = clearDone(s, 'a.md', rewritten, 5);
     expect(notesFor(s, 'a.md').map((n) => n.id)).toEqual(['before dawn']);
-    expect(s.outcomes).toEqual([{ at: 5, source: 'own', family: 'presence', level: 'idea', outcome: 'rewritten', delta: 1 }]);
+    expect(s.outcomes).toEqual([{ note: 'a very important moment', at: 5, source: 'own', family: 'presence', level: 'idea', outcome: 'rewritten', delta: 1 }]);
   });
   test('a coaching again logs the old notes: rewritten if their Quote went, left if it stayed', () => {
     let s = putCoaching(emptyStore(), 'a.md', DOC, coaching(P1, [note('before dawn'), note('a very important moment')]), 1);
@@ -212,6 +212,12 @@ describe('undo', () => {
     expect(name(dismiss(seeded(), 'a.md', 'before dawn', DOC, 5))).toBe('“before dawn”');
     expect(name(clearDone(seeded(), 'a.md', P2, 5))).toBe('2 cleared notes');
   });
+  test('an undo leaves a note where it stands in another file, and brings the rest', () => {
+    const cleared = clearDone(seeded(), 'a.md', P2, 5);
+    const [first, second] = cleared.removals[0]!.coachings.flatMap((c) => c.notes);
+    const s = { ...cleared, byPath: { ...cleared.byPath, 'b.md': [coaching(P1, [first!])] } };
+    expect(notesFor(undoRemoval(s, 'a.md', P2, 6), 'a.md').map((n) => n.id)).toEqual([second!.id]);
+  });
   test('it keeps a bounded history: 50 removals, 30 days', () => {
     const many = Array.from({ length: 60 }, (_, i) => note(`n${i}`));
     let s = putCoaching(emptyStore(), 'a.md', DOC, coaching(P1, many), 1);
@@ -286,8 +292,19 @@ describe('a deleted file', () => {
     const gone = removePath(seeded(), 'a.md', 5);
     const s = adoptMoved(gone, 'a.md', 'b.md', DOC);
     expect(coachingsFor(s, 'b.md')).toEqual(coachingsFor(seeded(), 'a.md'));
-    expect(s.deleted).toEqual(gone.deleted);
+    // The copy has names of its own, so that two computers never have one note in two places.
+    expect(notesFor(s, 'b.md').some((n) => s.deleted['a.md']?.coachings.some((c) => c.notes.some((m) => m.id === n.id)))).toBe(false);
+    expect(coachingsFor(restorePath(s, 'a.md', DOC), 'a.md').map((c) => [c.paragraph, c.sayback, c.notes.map((n) => n.quote)])).toEqual(coachingsFor(seeded(), 'a.md').map((c) => [c.paragraph, c.sayback, c.notes.map((n) => n.quote)]));
     expect(adoptMoved(gone, 'a.md', 'b.md', 'A shopping list for Thursday.')).toBe(gone);
+  });
+  test('moved outside Obsidian and then renamed back: each note is there once', () => {
+    const moved = adoptMoved(removePath(seeded(), 'a.md', 5), 'a.md', 'a copy.md', DOC);
+    const back = restorePath(renamePath(moved, 'a copy.md', 'a.md'), 'a.md', DOC);
+    expect(coachingsFor(back, 'a.md')).toEqual(coachingsFor(seeded(), 'a.md'));
+    expect(back.deleted).toEqual({});
+    // Dismissed at the other place, a note does not come back as its own copy.
+    const less = dismiss(moved, 'a copy.md', 'before dawn', DOC, 6);
+    expect(notesFor(restorePath(renamePath(less, 'a copy.md', 'a.md'), 'a.md', DOC), 'a.md')).toEqual([]);
   });
   test('notes of a deleted file are kept for 30 days', () => {
     const gone = removePath(seeded(), 'a.md', 5);
@@ -298,8 +315,8 @@ describe('a deleted file', () => {
 
 test('data saved by 0.2.0 loads, and damaged history is dropped without the notes', () => {
   const byPath = { 'a.md': [coaching(P1, [note('before dawn')])] };
-  expect(loadStore({ byPath, outcomes: [] })).toEqual({ byPath, outcomes: [], removals: [], deleted: {} });
-  expect(loadStore({ byPath, outcomes: [], removals: [null, { path: 3 }, 'x'], deleted: { 'b.md': 4 } })).toEqual({ byPath, outcomes: [], removals: [], deleted: {} });
+  expect(loadStore({ byPath, outcomes: [] })).toEqual({ byPath, outcomes: [], removals: [], deleted: {}, gone: {}, moved: [] });
+  expect(loadStore({ byPath, outcomes: [], removals: [null, { path: 3 }, 'x'], deleted: { 'b.md': 4 } })).toEqual({ byPath, outcomes: [], removals: [], deleted: {}, gone: {}, moved: [] });
 });
 
 test('one damaged entry does not take the sound ones with it', () => {

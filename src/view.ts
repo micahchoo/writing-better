@@ -14,6 +14,7 @@ import type { WorkspaceLeaf } from 'obsidian';
 import type { Level } from './cards';
 import { groupStatus, groupsFor } from './marks';
 import type { Group } from './marks';
+import { coachingKey } from './merge';
 import { describeDone, describeRemoval, describeReturn, donePart } from './store';
 import type { Coaching, Removal, StoredNote } from './store';
 
@@ -28,11 +29,13 @@ export interface RunState {
   total: number;
 }
 
-/** A row of the setup box: something missing before coaching can work. */
+/** A row above the notes: something missing before coaching can work, or a file that needs the writer. */
 export interface Problem {
   label: string;
   detail: string;
-  action: 'download' | 'recheck' | null;
+  action: 'download' | 'recheck' | 'look' | 'hide' | null;
+  /** The file it is about. */
+  path?: string;
 }
 
 export interface PanelHost {
@@ -49,6 +52,9 @@ export interface PanelHost {
   clearDone(): void;
   recheck(): void;
   download(): void;
+  /** Try the files of the saved notes again. */
+  look(): void;
+  hideTrouble(path: string): void;
   reveal(note: StoredNote): void;
   select(id: string | null): void;
   dismiss(id: string): void;
@@ -92,7 +98,7 @@ export class NotesView extends ItemView {
   private undoText: HTMLElement | null = null;
   private setupEl: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
-  /** What each group last drew, by its paragraph. A redraw that would draw the same is skipped. */
+  /** What each group last drew, by its Coaching: two computers can each have coached one paragraph. A redraw that would draw the same is skipped. */
   private drawn = new Map<string, { key: string; el: HTMLElement }>();
   /** The note the list shows; null when it shows none. */
   private drawnPath: string | null = null;
@@ -226,6 +232,8 @@ export class NotesView extends ItemView {
       words.createDiv({ cls: 'wb-setup-detail', text: p.detail });
       if (p.action === 'download') row.createEl('button', { cls: 'mod-cta', text: 'Download' }).addEventListener('click', () => this.host.download());
       if (p.action === 'recheck') row.createEl('button', { text: 'Check again' }).addEventListener('click', () => this.host.recheck());
+      if (p.action === 'look') row.createEl('button', { text: 'Check again' }).addEventListener('click', () => this.host.look());
+      if (p.action === 'hide') row.createEl('button', { text: 'Got it' }).addEventListener('click', () => this.host.hideTrouble(p.path ?? ''));
     }
   }
 
@@ -258,12 +266,12 @@ export class NotesView extends ItemView {
     const stale = new Map(this.drawn);
     this.drawn.clear();
     const els = groups.map((g) => {
-      const para = g.coaching.paragraph;
+      const id = coachingKey(g.coaching);
       const key = JSON.stringify([g.coaching.sayback, groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]);
-      const was = stale.get(para);
+      const was = stale.get(id);
       const el = was?.key === key ? was.el : this.drawGroup(g);
-      if (was?.el === el) stale.delete(para);
-      this.drawn.set(para, { key, el });
+      if (was?.el === el) stale.delete(id);
+      this.drawn.set(id, { key, el });
       return el;
     });
     for (const { el } of stale.values()) el.remove();
@@ -371,7 +379,8 @@ export class NotesView extends ItemView {
   }
 
   private onKey(e: KeyboardEvent): void {
-    const card = e.target instanceof HTMLElement && e.target.hasClass('wb-note') ? e.target : null;
+    const target = e.target as Node | null;
+    const card = target?.instanceOf(HTMLElement) && target.hasClass('wb-note') ? target : null;
     if (!card) return;
     const all = this.notes();
     const i = all.indexOf(card);
