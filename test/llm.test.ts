@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { chatJson, checkServer, explainError } from '../src/llm';
+import { chatJson, checkServer, explainError, modelNote } from '../src/llm';
 import type { Fetcher, LlmConfig } from '../src/llm';
 
 type Sent = { url: string; headers: Record<string, string>; body: Record<string, unknown> };
@@ -68,18 +68,41 @@ describe('explainError', () => {
 
 describe('checkServer', () => {
   const answer = (status: number, text: string): Fetcher => async () => ({ status, text });
+  const lists = (...ids: string[]) => cfg(answer(200, JSON.stringify({ data: ids.map((id) => ({ id })) })));
   test('ok when the model is listed', async () => {
-    expect(await checkServer(cfg(answer(200, JSON.stringify({ data: [{ id: 'm' }, { id: 'x' }] }))))).toEqual({ ok: true });
+    expect(await checkServer(lists('m', 'x'))).toEqual({ ok: true });
   });
   test('ok when a bare name matches Ollama\'s :latest tag', async () => {
-    expect(await checkServer(cfg(answer(200, JSON.stringify({ data: [{ id: 'm:latest' }, { id: 'x' }] }))))).toEqual({ ok: true });
+    expect(await checkServer(lists('m:latest', 'x'))).toEqual({ ok: true });
   });
-  test('ok when the server serves one model, which llama.cpp answers to any name', async () => {
-    expect(await checkServer(cfg(answer(200, JSON.stringify({ data: [{ id: 'gemma.gguf' }] }))))).toEqual({ ok: true });
+  test('another model is never used unasked, not even the only one: it is offered', async () => {
+    for (const id of ['gemma.gguf', 'my-cloud:latest', 'gpt-oss:120b-cloud', 'M']) {
+      expect(await checkServer(lists(id))).toEqual({ ok: false, problem: 'The server has no model named “m”. It has one model:', choices: [id] });
+    }
   });
-  test('names the missing model when the server answers without it', async () => {
-    const r = await checkServer(cfg(answer(200, JSON.stringify({ data: [{ id: 'x' }, { id: 'y' }] }))));
-    expect(r).toEqual({ ok: false, problem: 'The server has no model named “m”. With Ollama, run: ollama pull m' });
+  test('the server has other models: it names them, to choose from; those that look like embedding models come last', async () => {
+    const r = await checkServer(lists('nomic-embed-text:latest', 'x', '/home/ann/embedded/gemma.gguf', 'x', 'C:\\bge-m3\\y.gguf'));
+    expect(r).toEqual({ ok: false, problem: 'The server has no model named “m”. Choose one that it has:', choices: ['x', '/home/ann/embedded/gemma.gguf', 'C:\\bge-m3\\y.gguf', 'nomic-embed-text:latest'] });
+  });
+  test('no model at all: it says how to get one', async () => {
+    expect(await checkServer(lists())).toEqual({ ok: false, problem: 'The server has no model named “m”. With Ollama, run: ollama pull m' });
+  });
+  test('names that are no names are left out', async () => {
+    for (const data of ['null', '[null]', '[{"id":5}]', '[{}]', '{}']) expect(await checkServer(cfg(answer(200, `{"data":${data}}`)))).toMatchObject({ ok: false, problem: expect.stringContaining('ollama pull m') });
+  });
+  test('an answer that is not a list of models: it points at the address, not at our parser', async () => {
+    for (const text of ['<!DOCTYPE html><html>login</html>', '', 'null', '"x"']) {
+      expect(await checkServer(cfg(answer(200, text)))).toEqual({ ok: false, problem: 'http://127.0.0.1:8088/v1/ did not answer with a list of models. Check the server address in the settings. For Ollama it ends in /v1.' });
+    }
+  });
+  test('a server that takes the question and never answers: after the limit it says what to do', async () => {
+    const r = await checkServer({ ...cfg(() => new Promise(() => {})), timeoutMs: 20 });
+    expect(r).toEqual({ ok: false, problem: 'No answer from http://127.0.0.1:8088/v1/ in 0.02 s. Check the server address in the settings, or restart the server.' });
+  });
+  test('a name says what the model may be', () => {
+    expect(['my-cloud:latest', 'Kimi:CLOUD', 'gpt-oss:120b-cloud'].map(modelNote)).toEqual(Array(3).fill('may not be on this computer'));
+    expect(['nomic-embed-text', 'hf.co/BAAI/bge-m3'].map(modelNote)).toEqual(Array(2).fill('may be for search only'));
+    expect(['qwen3:8b', '/home/ann/embedded/gemma.gguf'].map(modelNote)).toEqual(['', '']);
   });
   test('says the server cannot be reached when the request throws', async () => {
     const r = await checkServer(cfg(async () => { throw new Error('net::ERR_CONNECTION_REFUSED'); }));

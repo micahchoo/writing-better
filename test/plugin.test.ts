@@ -25,7 +25,9 @@ class Plugin {
   }
 }
 class Nothing { update() {} }
-void mock.module('obsidian', () => ({ TFile, TFolder, Plugin, Notice: Nothing, MarkdownView: class {}, ItemView: Nothing, PluginSettingTab: Nothing, Menu: Nothing, setIcon() {}, requestUrl: async () => ({ status: 0, text: '' }), editorInfoField: {} }));
+/** What a server says; a test puts its own here. */
+let answer: (r: { url: string; body?: string }) => Promise<{ status: number; text: string }> = async () => ({ status: 0, text: '' });
+void mock.module('obsidian', () => ({ TFile, TFolder, Plugin, Notice: Nothing, MarkdownView: class {}, ItemView: Nothing, PluginSettingTab: Nothing, Menu: Nothing, setIcon() {}, FileSystemAdapter: class {}, requestUrl: (r: { url: string; body?: string }) => answer(r), editorInfoField: {} }));
 
 const DIR = '.obsidian/plugins/writing-better';
 const DATA = `${DIR}/data.json`;
@@ -247,4 +249,101 @@ test('a home folder was copied to a second computer: what both write offline sta
   const all = ['n0', 'n1', 'n2'].map((n) => `${n} in X.md`);
   expect([a.shown(), b.shown()]).toEqual([all, all]);
   expect(a.local.get('writing-better-computer')).not.toBe(b.local.get('writing-better-computer'));
+});
+
+const models = (...ids: string[]) => ({ status: 200, text: JSON.stringify({ data: ids.map((id) => ({ id })) }) });
+const reply = (body: string) => ({ status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(body.includes('sayback') ? { sayback: 'S', job: '', claims: [] } : {}) } }] }) });
+/** One note open, the real check, and what each server was asked to coach with. */
+async function atServer(server: (url: string) => Promise<{ status: number; text: string }>) {
+  const pc = new PC();
+  pc.notes.set('N.md', `${A}\n\n${B}`);
+  const { plugin } = await pc.open();
+  delete plugin.recheck;
+  plugin.openPanel = async () => {};
+  plugin.followed = plugin.app.vault.getFileByPath('N.md');
+  const asked: string[] = [];
+  answer = async (r) => {
+    if (!r.body) return server(r.url);
+    asked.push(`${r.url} ${(JSON.parse(r.body) as { model: string }).model}`);
+    return reply(r.body);
+  };
+  return { pc, plugin, asked };
+}
+const never = () => new Promise<never>(() => {});
+
+test('the address is changed while the old server does not answer: the coaching that waits goes on at the new one at once', async () => {
+  const { plugin, asked } = await atServer(async (url) => (url.startsWith('http://slow') ? never() : models('m')));
+  plugin.settings = { ...plugin.settings, baseUrl: 'http://slow/v1', model: 'm' };
+  const run = plugin.askAgain(A);
+  await rest();
+  expect(plugin.runState.running).toBe(true);
+  plugin.settings.baseUrl = 'http://new/v1';
+  await plugin.saveSettings();
+  await run;
+  expect(asked).toEqual(['http://new/v1/chat/completions m']);
+  expect(plugin.missing).toBeNull();
+});
+
+test('Stop works while the server is checked, and nothing is sent after it', async () => {
+  let late = (_: { status: number; text: string }) => {};
+  const { plugin, asked } = await atServer(() => new Promise((done) => { late = done; }));
+  plugin.settings.model = 'm';
+  const run = plugin.askAgain(A);
+  await rest();
+  plugin.stop();
+  await run;
+  expect(plugin.runState).toMatchObject({ running: false, stopping: false, text: 'Stopped. No text was sent.' });
+  late(models('x'));
+  await rest();
+  answer = async (r) => (r.body ? (asked.push(r.url), reply(r.body)) : models('x'));
+  await plugin.useModel('x');
+  expect(asked).toEqual([]);
+});
+
+test('the only model is another one: no text goes to it before the person takes it, then the coaching that was asked for goes on, once', async () => {
+  const { plugin, asked } = await atServer(async () => models('my-cloud:latest'));
+  await plugin.askAgain(A);
+  expect(asked).toEqual([]);
+  expect(plugin.missing).toMatchObject({ action: 'choose', choices: ['my-cloud:latest'] });
+  await Promise.all([plugin.useModel('my-cloud:latest'), plugin.useModel('my-cloud:latest')]);
+  expect(plugin.settings.model).toBe('my-cloud:latest');
+  expect(asked).toEqual(['http://127.0.0.1:11434/v1/chat/completions my-cloud:latest']);
+});
+
+test('a model taken with no coaching asked for, or for another note, or after the check was good again: only saved', async () => {
+  let ids = ['x', 'y'];
+  const { plugin, asked } = await atServer(async () => models(...ids));
+  await plugin.recheck();
+  await plugin.useModel('x');
+  ids = ['y', 'z'];
+  await plugin.askAgain(A);
+  plugin.followed = null;
+  await plugin.useModel('y');
+  plugin.followed = plugin.app.vault.getFileByPath('N.md');
+  ids = ['z', 'w'];
+  await plugin.askAgain(A);
+  ids = ['y'];
+  await plugin.recheck();
+  await plugin.useModel('y');
+  await rest();
+  expect(asked).toEqual([]);
+  expect(plugin.settings.model).toBe('y');
+});
+
+test('the paragraph is edited, then deleted, before the model is taken: the text as it is now, or none', async () => {
+  const { pc, plugin, asked } = await atServer(async () => models('x', 'y'));
+  let said = '';
+  const at = answer;
+  answer = async (r) => { said += r.body ?? ''; return at(r); };
+  await plugin.askAgain(A);
+  pc.notes.set('N.md', `${A} It rained.\n\n${B}`);
+  await plugin.useModel('x');
+  expect(said).toContain('It rained.');
+  plugin.settings.model = 'gone';
+  asked.length = 0;
+  await plugin.askAgain(B);
+  pc.notes.set('N.md', A);
+  await plugin.useModel('y');
+  expect(asked).toEqual([]);
+  answer = async () => ({ status: 0, text: '' });
 });

@@ -14,6 +14,7 @@ mock.module('obsidian', () => ({
   ItemView: class {},
   MarkdownView: class {},
   TFile: class {},
+  FileSystemAdapter: class {},
   setIcon: () => {},
   requestUrl: async () => ({ status: 0, text: '' }),
 }));

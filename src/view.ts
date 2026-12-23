@@ -12,6 +12,7 @@
 import { ItemView, Menu, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import type { Level } from './cards';
+import { modelNote } from './llm';
 import { groupStatus, groupsFor } from './marks';
 import type { Group } from './marks';
 import { coachingKey } from './merge';
@@ -33,7 +34,9 @@ export interface RunState {
 export interface Problem {
   label: string;
   detail: string;
-  action: 'download' | 'recheck' | 'look' | 'hide' | null;
+  action: 'choose' | 'recheck' | 'look' | 'hide' | 'deleteOld';
+  /** For `choose`: the models that the server has. */
+  choices?: string[];
   /** The file it is about. */
   path?: string;
 }
@@ -51,7 +54,9 @@ export interface PanelHost {
   stop(): void;
   clearDone(): void;
   recheck(): void;
-  download(): void;
+  useModel(name: string): void;
+  deleteOld(): void;
+  keepOld(): void;
   /** Try the files of the saved notes again. */
   look(): void;
   hideTrouble(path: string): void;
@@ -223,6 +228,10 @@ export class NotesView extends ItemView {
     const key = JSON.stringify(problems);
     if (key === this.drawnSetup) return;
     this.drawnSetup = key;
+    // A model picked but not yet used must outlive this redraw: the first in the list can be one that sends the text away.
+    const old = el.querySelector('select');
+    const picked = old?.value ?? '';
+    const hadFocus = old !== null && old === old.ownerDocument.activeElement;
     el.empty();
     el.toggleClass('is-hidden', !problems.length);
     for (const p of problems) {
@@ -230,7 +239,29 @@ export class NotesView extends ItemView {
       const words = row.createDiv({ cls: 'wb-setup-words' });
       words.createDiv({ cls: 'wb-setup-label', text: p.label });
       words.createDiv({ cls: 'wb-setup-detail', text: p.detail });
-      if (p.action === 'download') row.createEl('button', { cls: 'mod-cta', text: 'Download' }).addEventListener('click', () => this.host.download());
+      if (p.action === 'choose') {
+        const choices = p.choices ?? [];
+        const named = (id: string) => (modelNote(id) ? `${id} (${modelNote(id)})` : id);
+        const [only] = choices;
+        if (only !== undefined && choices.length === 1) {
+          words.createDiv({ cls: 'wb-only-model', text: named(only) });
+          row.createEl('button', { cls: 'mod-cta', text: 'Use this model' }).addEventListener('click', () => this.host.useModel(only));
+          continue;
+        }
+        const list = row.createEl('select', { cls: 'dropdown wb-models', attr: { 'aria-label': 'Model' } });
+        list.createEl('option', { value: '', text: 'Choose a model' });
+        for (const id of choices) list.createEl('option', { value: id, text: named(id) });
+        list.value = choices.includes(picked) ? picked : '';
+        const use = row.createEl('button', { cls: 'mod-cta', text: 'Use this model' });
+        use.disabled = !list.value;
+        list.addEventListener('change', () => { use.disabled = !list.value; });
+        use.addEventListener('click', () => { if (list.value) this.host.useModel(list.value); });
+        if (hadFocus) list.focus();
+      }
+      if (p.action === 'deleteOld') {
+        row.createEl('button', { text: 'Delete files' }).addEventListener('click', () => this.host.deleteOld());
+        row.createEl('button', { text: 'Keep files' }).addEventListener('click', () => this.host.keepOld());
+      }
       if (p.action === 'recheck') row.createEl('button', { text: 'Check again' }).addEventListener('click', () => this.host.recheck());
       if (p.action === 'look') row.createEl('button', { text: 'Check again' }).addEventListener('click', () => this.host.look());
       if (p.action === 'hide') row.createEl('button', { text: 'Got it' }).addEventListener('click', () => this.host.hideTrouble(p.path ?? ''));

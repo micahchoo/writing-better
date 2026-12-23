@@ -4,13 +4,13 @@
 // Coaching goes to plugin data keyed by path, the panel lists it and the
 // editor marks its Quotes. The note's text is never written.
 
-import { MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
+import { lstat } from 'node:fs/promises';
+import { FileSystemAdapter, MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
 import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
-import { downloadModel, missingFiles, readModel } from './assets';
 import type { Card, Family } from './cards';
 import { Stopped, coachParagraph } from './coach';
 import type { CoachData, CoachPorts, Stage } from './coach';
-import { Embedder } from './embedder';
+import { cardFinder } from './finder';
 import { highlightExtension } from './highlight';
 import { anchor, currentParagraph } from './locate';
 import { removalKey } from './merge';
@@ -19,24 +19,26 @@ import type { Trouble } from './saved';
 import { chatJson, checkServer, explainError } from './llm';
 import type { Fetcher, LlmConfig } from './llm';
 import { coachingAt, marksFor, stepTo } from './marks';
-import { TOTAL_BYTES } from './model-files';
+import { OldDownload } from './old-download';
 import { paragraphAt, paragraphs } from './paragraphs';
 import type { Paragraph } from './paragraphs';
-import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
+import { DEFAULT_SETTINGS, WritingBetterSettingTab, megabytes } from './settings';
 import type { WritingBetterSettings } from './settings';
 import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, followMoves, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import type { Problem, RunState } from './view';
 import cardsJson from '../data/cards.json';
+import cuesJson from '../data/cues.json';
 import familiesJson from '../data/families.json';
-import spaceJson from '../data/space.json';
 
 const NOT_READY = 'This note is still opening. Try again in a moment.';
 const SECRET = 'writing-better-api-key';
 /** Kept on this computer only: its name, and the files it wrote its notes to. */
 const COMPUTER = 'writing-better-computer';
 const FILES = 'writing-better-files';
+/** On this computer: the writer chose to keep the old download. */
+const KEEP_OLD = 'writing-better-keep-download';
 /** Damaged files the writer has not said "Got it" to. */
 const DAMAGED = 'writing-better-damaged';
 /** Obsidian does not say when a sync tool brings a file with an older date than the last save. So the plugin looks by itself. */
@@ -57,7 +59,10 @@ const fetcher: Fetcher = async (url, init) => {
   return { status: res.status, text: res.text };
 };
 
-const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'finding cards': 'finding cards', 'writing note': 'writing a note' };
+/** Null as soon as the signal says so. */
+const aborted = (signal: AbortSignal) => new Promise<null>((done) => signal.addEventListener('abort', () => done(null), { once: true }));
+
+const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'writing note': 'writing a note' };
 
 /**
  * What the view last loaded from or saved to its file; null while it loads.
@@ -76,13 +81,19 @@ export default class WritingBetterPlugin extends Plugin {
   private settling: 'no' | 'yes' | 'again' = 'no';
   private tab: WritingBetterSettingTab | null = null;
   private data!: CoachData;
-  private embedder!: Embedder;
   private refreshMarks: () => void = () => {};
   private runState: RunState = { running: false, stopping: false, text: '', done: 0, total: 0 };
   private stopper: AbortController | null = null;
-  /** What is missing before coaching can work: server, model, embedding model. */
-  private missing: { server: Problem | null; embed: Problem | null } = { server: null, embed: null };
-  private downloading = false;
+  /** What is missing before coaching can work: the server, or a model on it. */
+  private missing: Problem | null = null;
+  /** The newest check of the server, and how to leave it for a newer one. */
+  private newest: Promise<LlmConfig | null> = Promise.resolve(null);
+  private checking: AbortController | null = null;
+  /** The coaching that could not start for want of a model. It goes on when the writer takes one. */
+  private waiting: { file: TFile; paragraphs: string[] } | null = null;
+  private oldDownload!: OldDownload;
+  /** The size of the download that 0.4.0 needed; 0 when there is none. */
+  oldBytes = 0;
   /** The note selected in the panel. */
   private activeNote: string | null = null;
   /** The file the panel follows: the last Markdown file that was active. */
@@ -101,17 +112,13 @@ export default class WritingBetterPlugin extends Plugin {
   override async onload(): Promise<void> {
     await this.loadSaved();
     const cards = cardsJson as Card[];
-    this.data = { space: spaceJson, cards: new Map(cards.map((c) => [c.id, c])), families: familiesJson as Family[] };
-    this.embedder = new Embedder(async () => {
-      if ((await missingFiles(this.app.vault.adapter, this.modelDir())).length) throw new Error('Download the embedding model first: see the Writing notes panel.');
-      return readModel(this.app.vault.adapter, this.modelDir());
-    });
-    this.register(() => this.embedder.dispose());
+    this.data = { find: cardFinder(cards, cuesJson), cards: new Map(cards.map((c) => [c.id, c])), families: familiesJson as Family[] };
+    this.oldDownload = new OldDownload(this.app.vault.adapter, `${this.dir()}/model`, (path) => this.isLink(path));
 
     this.registerView(VIEW_TYPE, (leaf) => new NotesView(leaf, {
       current: () => this.current(),
       run: () => this.runState,
-      problems: () => [...this.saved.troubles.map((t) => problemOf(t, this.saved.troubles)), this.missing.server, this.missing.embed].filter((p): p is Problem => p !== null),
+      problems: () => [...this.saved.troubles.map((t) => problemOf(t, this.saved.troubles)), this.missing, this.oldProblem()].filter((p): p is Problem => p !== null),
       active: () => this.activeNote,
       familyName: (id) => familyName(id),
       coachParagraph: () => void this.coachAtCursor(),
@@ -120,7 +127,9 @@ export default class WritingBetterPlugin extends Plugin {
       stop: () => this.stop(),
       clearDone: () => void this.clearDone(),
       recheck: () => void this.recheck(),
-      download: () => void this.downloadModel().catch((e: unknown) => new Notice(e instanceof Error ? e.message : String(e))),
+      useModel: (name) => void this.useModel(name),
+      deleteOld: () => void this.deleteOld(),
+      keepOld: () => this.keepOld(),
       look: () => void this.saved.look(),
       hideTrouble: (path) => this.saved.dismissTrouble(path),
       reveal: (n) => void this.reveal(n),
@@ -189,6 +198,7 @@ export default class WritingBetterPlugin extends Plugin {
     this.registerDomEvent(window, 'focus', () => void this.saved.look());
     this.app.workspace.onLayoutReady(() => {
       this.isReady = true;
+      void this.lookForOld();
       this.follow();
       // Before the layout is ready, Obsidian says "create" for every file in the vault.
       this.registerEvent(this.app.vault.on('create', (file) => {
@@ -223,7 +233,7 @@ export default class WritingBetterPlugin extends Plugin {
     const disk = this.app.vault.adapter;
     this.saved = new Saved({
       disk,
-      dir: this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
+      dir: this.dir(),
       computer,
       files: Array.isArray(files) ? files.filter((f) => typeof f === 'string') : [],
       onFiles: remember,
@@ -367,60 +377,87 @@ export default class WritingBetterPlugin extends Plugin {
   // ---------------------------------------------------------------------------
   // What is missing before coaching can work
 
-  private modelDir(): string {
-    return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/model`;
+  /** The plugin's own folder. */
+  private dir(): string {
+    return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
   }
 
-  async modelStatus(): Promise<string> {
-    const missing = await missingFiles(this.app.vault.adapter, this.modelDir());
-    if (!missing.length) return 'Installed.';
-    const left = missing.reduce((s, f) => s + f.bytes, 0);
-    return left === TOTAL_BYTES ? 'Not downloaded.' : `Incomplete: ${Math.round(left / 1e6)} MB still to download.`;
+  private async isLink(path: string): Promise<boolean> {
+    const { adapter } = this.app.vault;
+    return adapter instanceof FileSystemAdapter && await lstat(adapter.getFullPath(path)).then((s) => s.isSymbolicLink(), () => false);
   }
 
   private llmConfig(): LlmConfig {
     return { baseUrl: this.settings.baseUrl, model: this.settings.model, fetcher, apiKey: this.settings.apiKey };
   }
 
-  /** Check the server and the embedding model; true when both are ready. */
-  private async recheck(): Promise<boolean> {
-    const [server, status] = await Promise.all([checkServer(this.llmConfig()), this.modelStatus()]);
-    this.missing = {
-      server: server.ok ? null : { label: 'Language model', detail: server.problem, action: 'recheck' },
-      embed: status === 'Installed.' ? null : {
-        label: 'Embedding model',
-        detail: this.downloading ? 'Downloading…' : `${status} A one-time download of about ${Math.round(TOTAL_BYTES / 1e6)} MB. It finds the craft cards; no writing is sent.`,
-        action: this.downloading ? null : 'download',
-      },
-    };
-    this.renderPanels();
-    return server.ok && status === 'Installed.';
+  /** Check the server and its model. Gives what to coach with, or null when it cannot. */
+  private recheck(): Promise<LlmConfig | null> {
+    // The settings can change while a slow server is asked. Who waits for the old check gets this one.
+    this.checking?.abort();
+    this.checking = new AbortController();
+    return this.newest = this.check(this.llmConfig(), this.checking.signal);
   }
 
-  async downloadModel(): Promise<void> {
-    const notice = new Notice('Downloading the embedding model…', 0);
-    this.downloading = true;
-    void this.recheck();
+  private async check(cfg: LlmConfig, isOld: AbortSignal): Promise<LlmConfig | null> {
+    const check = await Promise.race([checkServer(cfg), aborted(isOld)]);
+    if (!check || isOld.aborted) return this.newest;
+    this.missing = check.ok ? null : { label: 'Language model', detail: check.problem, action: check.choices ? 'choose' : 'recheck', choices: check.choices };
+    if (check.ok) this.waiting = null;
+    this.renderPanels();
+    return check.ok ? cfg : null;
+  }
+
+  private async useModel(name: string): Promise<void> {
+    const { waiting } = this;
+    this.waiting = null;
+    this.settings.model = name;
+    await this.saveSettings();
+    this.tab?.update();
+    if (waiting && waiting.file === this.followed) await this.coachAgain(waiting.file, waiting.paragraphs);
+  }
+
+  private async lookForOld(): Promise<void> {
+    const before = this.oldBytes;
+    this.oldBytes = await this.oldDownload.bytes().catch(() => 0);
+    if (before === this.oldBytes) return;
+    this.renderPanels();
+    this.tab?.update();
+  }
+
+  private oldProblem(): Problem | null {
+    if (!this.oldBytes || this.app.loadLocalStorage(KEEP_OLD)) return null;
+    return {
+      label: 'Old download',
+      detail: `This version finds the craft cards without the embedding model. Its files, ${megabytes(this.oldBytes)}, are still in the plugin’s folder. If other computers share this vault, install 0.5.0 there before you delete them.`,
+      action: 'deleteOld',
+    };
+  }
+
+  private keepOld(): void {
+    this.app.saveLocalStorage(KEEP_OLD, true);
+    this.renderPanels();
+  }
+
+  async deleteOld(): Promise<void> {
+    const had = this.oldBytes;
     try {
-      await downloadModel(this.app.vault.adapter, this.modelDir(), (done, f) => notice.setMessage(`Downloading ${f.path} (${Math.round(done / 1e6)} of ${Math.round(TOTAL_BYTES / 1e6)} MB done)…`));
-      this.embedder.dispose();
-      notice.setMessage('The embedding model is installed.');
-    } finally {
-      this.downloading = false;
-      void this.recheck();
-      window.setTimeout(() => notice.hide(), 4000);
+      const result = await this.oldDownload.remove();
+      const freed = had - await this.oldDownload.bytes();
+      const words = [freed > 0 ? `${megabytes(freed)} deleted.` : '', result === 'linked' ? 'Files behind a link were left as they are: something else can use them. Delete them yourself, or choose Keep files.' : ''].filter(Boolean).join(' ');
+      if (words) new Notice(`Writing Better: ${words}`);
+    } catch (e) {
+      const [reason] = (e instanceof Error ? e.message : String(e)).split(/, \w+ '/);
+      new Notice(`Writing Better: some files of the old download could not be deleted (${reason}). Try again after a restart.`);
     }
+    await this.lookForOld();
   }
 
   // ---------------------------------------------------------------------------
   // Coaching
 
-  private ports(): CoachPorts {
-    const cfg = this.llmConfig();
-    return {
-      chat: (messages, schema, maxTokens) => chatJson(cfg, messages, schema, maxTokens),
-      embed: (text) => this.embedder.embed(text),
-    };
+  private ports(cfg: LlmConfig): CoachPorts {
+    return { chat: (messages, schema, maxTokens) => chatJson(cfg, messages, schema, maxTokens) };
   }
 
   /** The editor the owner is looking at, read before anything opens. */
@@ -524,27 +561,34 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   private async askAgain(coached: string): Promise<void> {
-    const file = this.followed;
-    const text = file && await this.textOf(file);
-    if (!file) return;
+    if (this.followed) await this.coachAgain(this.followed, [coached]);
+  }
+
+  /** Coach these paragraphs as they are in the note now. */
+  private async coachAgain(file: TFile, before: string[]): Promise<void> {
+    const text = await this.textOf(file);
     if (text === null) return void new Notice(NOT_READY);
-    const now = currentParagraph(text, coached);
-    const p = now && paragraphs(text).find((x) => x.from === now.from);
-    if (!p) return void new Notice('That paragraph is no longer in the note.');
-    await this.run(file, [p], text, 0);
+    const now = new Set(before.map((was) => currentParagraph(text, was)?.from));
+    const ps = paragraphs(text).filter((p) => now.has(p.from));
+    if (!ps.length) return void new Notice('That paragraph is no longer in the note.');
+    await this.run(file, ps, text, 0);
   }
 
   private async run(file: TFile, ps: Paragraph[], text: string, skipped: number): Promise<void> {
     if (this.runState.running) return void new Notice('Still coaching. Wait for it to finish, or stop it.');
     await this.openPanel();
     this.setRun({ running: true, stopping: false, text: 'Checking the server…', done: 0, total: ps.length });
-    if (!(await this.recheck())) {
-      this.setRun({ running: false, text: 'Coaching needs the setup above.' });
-      return;
-    }
     const stopper = new AbortController();
     this.stopper = stopper;
-    const ports = this.ports();
+    this.waiting = null;
+    const cfg = await Promise.race([this.recheck(), aborted(stopper.signal)]);
+    if (!cfg || stopper.signal.aborted) {
+      this.stopper = null;
+      if (!stopper.signal.aborted) this.waiting = { file, paragraphs: ps.map((p) => p.text) };
+      this.setRun({ running: false, stopping: false, text: stopper.signal.aborted ? 'Stopped. No text was sent.' : 'Coaching cannot start yet. See below.' });
+      return;
+    }
+    const ports = this.ports(cfg);
     const run = Date.now();
     let made = 0;
     let done = 0;
@@ -572,7 +616,7 @@ export default class WritingBetterPlugin extends Plugin {
       if (e instanceof Stopped) {
         ending = `Stopped after ${done} of ${ps.length} ${ps.length === 1 ? 'paragraph' : 'paragraphs'}.`;
       } else {
-        const message = explainError(e instanceof Error ? e.message : String(e), this.settings);
+        const message = explainError(e instanceof Error ? e.message : String(e), cfg);
         ending = `Stopped: ${message}`;
         new Notice(`Writing Better: ${message}`);
       }

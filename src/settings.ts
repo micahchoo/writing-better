@@ -4,12 +4,10 @@
 // Obsidian's settings search indexes.
 //
 // Two rows are `render`, each because no declarative control can do the job:
-// the API key (no control masks its input) and the embedding model (a button
-// and a live status).
+// the API key (no control masks its input) and the old download (a button).
 
-import { Notice, PluginSettingTab } from 'obsidian';
+import { PluginSettingTab } from 'obsidian';
 import type { App, Plugin, Setting, SettingDefinitionItem } from 'obsidian';
-import { TOTAL_BYTES } from './model-files';
 
 export interface WritingBetterSettings {
   /** OpenAI-compatible endpoint base URL. */
@@ -28,8 +26,9 @@ export const DEFAULT_SETTINGS: WritingBetterSettings = {
 export interface SettingsHost extends Plugin {
   settings: WritingBetterSettings;
   saveSettings(): Promise<void>;
-  modelStatus(): Promise<string>;
-  downloadModel(): Promise<void>;
+  /** The size of the download that 0.4.0 needed, if it is still here. */
+  oldBytes: number;
+  deleteOld(): Promise<void>;
 }
 
 type ControlKey = 'baseUrl' | 'model' | 'apiKey';
@@ -40,7 +39,6 @@ export class WritingBetterSettingTab extends PluginSettingTab {
   }
 
   override getSettingDefinitions(): SettingDefinitionItem<ControlKey>[] {
-    const mb = Math.round(TOTAL_BYTES / 1e6);
     return [
       {
         type: 'group',
@@ -75,33 +73,20 @@ export class WritingBetterSettingTab extends PluginSettingTab {
           },
         ],
       },
-      {
-        type: 'group',
-        heading: 'Card search',
+      ...(this.host.oldBytes ? [{
+        type: 'group' as const,
+        heading: 'Old download',
         items: [
           {
             name: 'Embedding model',
-            desc: `Finds the craft cards that fit what the reader noticed. Runs on this device. A one-time download of about ${mb} MB from Hugging Face and jsDelivr (EmbeddingGemma, under the Gemma terms of use); no writing is sent.`,
-            aliases: ['download', 'embeddings', 'embeddinggemma'],
+            desc: `${megabytes(this.host.oldBytes)} in the plugin’s folder. Versions before 0.5.0 used it to find the craft cards. This version does not need it. If other computers share this vault, install 0.5.0 there first.`,
+            aliases: ['download', 'embeddings', 'embeddinggemma', 'space'],
             render: (setting: Setting) => {
-              const status = setting.descEl.createDiv({ cls: 'wb-status' });
-              const refresh = () => void this.host.modelStatus().then((s) => status.setText(s));
-              refresh();
-              setting.addButton((b) => b.setButtonText('Download').onClick(async () => {
-                b.setDisabled(true);
-                try {
-                  await this.host.downloadModel();
-                } catch (e) {
-                  new Notice(e instanceof Error ? e.message : String(e));
-                } finally {
-                  b.setDisabled(false);
-                  refresh();
-                }
-              }));
+              setting.addButton((b) => b.setButtonText('Delete files').onClick(() => void this.host.deleteOld()));
             },
           },
         ],
-      },
+      }] : []),
     ];
   }
 
@@ -134,6 +119,9 @@ export class WritingBetterSettingTab extends PluginSettingTab {
     return this.host.saveSettings();
   }
 }
+
+/** A size as people read it. */
+export const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
 /** Pure: something the endpoint call can actually be made against. */
 export function isEndpoint(v: string): boolean {

@@ -2,16 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { coachParagraph } from '../src/coach';
 import type { CoachPorts } from '../src/coach';
 import type { Card } from '../src/cards';
-import { buildSpace } from '../src/retrieve';
+import type { Noticed } from '../src/finder';
 import type { Message } from '../src/llm';
 
 const PARA = 'I walked to the harbour before dawn. The boats were already out. It was a very important moment for me.';
 const card = (id: string): Card => ({ id, level: 'idea', type: 'fault', scope: 'window', genre: ['genre-agnostic'], trigger: `t ${id}`, not_this: '', diagnosis: 'In “{quote}”, x.', moves: [{ kind: 'cut', text: 'Cut it.' }], check: '', symptoms: '' });
 const IDS = ['a.one', 'b.two', 'c.three', 'd.four'];
-// Card i sits on axis i; a query on axis i ranks Card i first.
-const axis = (i: number) => [0, 1, 2, 3].map((j) => (j === i ? 1 : 0.1));
-const space = buildSpace(IDS, IDS.map((_, i) => axis(i)), IDS.map((_, i) => axis(i)), null);
-const data = { space, cards: new Map(IDS.map((id) => [id, card(id)])), families: [{ id: 'presence', level: 'idea' as const, text: 'x' }] };
+// Whatever is asked, Card b.two fits best, then c.three, then d.four.
+const asked: Noticed[] = [];
+const find = (n: Noticed) => { asked.push(n); return ['b.two', 'c.three', 'd.four', 'a.one']; };
+const data = { find, cards: new Map(IDS.map((id) => [id, card(id)])), families: [{ id: 'presence', level: 'idea' as const, text: 'x' }] };
 
 const reading = (claims: { severity: 'primary' | 'secondary'; claim: string }[]) => ({
   sayback: 'It walks to a harbour.', job: 'Set the scene.',
@@ -22,16 +22,13 @@ const bad = { ...good, move: 'End with: "The gulls were the only ones who stayed
 
 function fakes(readReply: unknown, noteReplies: unknown[]) {
   const calls: { messages: Message[]; schema: Record<string, unknown> }[] = [];
-  const embedded: string[] = [];
   const ports: CoachPorts = {
     chat: async (messages, schema) => {
       calls.push({ messages, schema: schema as Record<string, unknown> });
       return calls.length === 1 ? readReply : noteReplies.shift();
     },
-    // Every query points at Card b.two, then c.three, then d.four.
-    embed: async (text) => { embedded.push(text); return [0, 1, 0.9, 0.8]; },
   };
-  return { ports, calls, embedded };
+  return { ports, calls };
 }
 const input = { title: 'Harbour', before: '', paragraph: PARA };
 
@@ -48,11 +45,10 @@ describe('coachParagraph', () => {
     expect((await coachParagraph(ports, data, input)).notes).toEqual([]);
     expect(calls.length).toBe(1);
   });
-  test('a primary claim is embedded with the paragraph and offered the top three Cards', async () => {
-    const { ports, calls, embedded } = fakes(reading([{ severity: 'primary', claim: 'It tells importance.' }]), [good]);
+  test('a primary claim is looked up with the paragraph and its family, and offered the best three Cards', async () => {
+    const { ports, calls } = fakes(reading([{ severity: 'primary', claim: 'It tells importance.' }]), [good]);
     const r = await coachParagraph(ports, data, input);
-    expect(embedded[0]).toContain(PARA);
-    expect(embedded[0]).toContain('It tells importance.');
+    expect(asked.at(-1)).toEqual({ paragraph: PARA, claim: 'It tells importance.', family: 'presence' });
     const source = ((calls[1]?.schema.properties as Record<string, { enum?: string[] }>).source?.enum ?? []);
     expect(source).toEqual(['b.two', 'c.three', 'd.four', 'own']);
     expect(r.notes).toHaveLength(1);
@@ -82,7 +78,7 @@ describe('coachParagraph', () => {
     const { ports } = fakes(reading([{ severity: 'primary', claim: 'c' }]), [good]);
     const stages: string[] = [];
     await coachParagraph(ports, data, input, { onStage: (s) => stages.push(s) });
-    expect(stages).toEqual(['reading', 'finding cards', 'writing note']);
+    expect(stages).toEqual(['reading', 'writing note']);
   });
   test('a stop requested during a call takes effect before the next one', async () => {
     const { ports, calls } = fakes(reading([{ severity: 'primary', claim: 'one' }, { severity: 'primary', claim: 'two' }]), [good, good]);

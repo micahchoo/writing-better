@@ -11,9 +11,11 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Names one edit.** A note says what the words do to a reader, then names one edit to try first. The edit comes from a bank of 170 craft cards.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
 - **Never writes your prose.** A code check refuses any note that gives you a replacement sentence. The words stay yours.
-- **Runs on your machine.** It uses a language model on a server you choose, such as Ollama. The card search runs inside Obsidian.
+- **Runs on your machine.** It uses a language model on a server you choose, such as Ollama. The search for the craft cards is part of the plugin and needs no download.
 
 ## Use it
+
+You need a language model server. If you have none, install [Ollama](https://ollama.com), then run `ollama pull gemma3:4b`. Nothing else is downloaded. If your server has other models, the Writing notes panel shows them. Choose one, and press **Use this model**.
 
 1. Put your cursor in a paragraph.
 2. Run **Coach this paragraph** from the command palette, the editor menu, or the Writing notes panel.
@@ -110,16 +112,33 @@ You can give hotkeys to **Go to the next writing note** and **Go to the previous
 | Setting | What it does |
 | --- | --- |
 | Server address | Any server with an OpenAI-compatible API. The default is Ollama at `http://127.0.0.1:11434/v1`. |
-| Model name | The model on that server. A larger model notices more. |
+| Model name | The model on that server. A larger model notices more. The plugin sends text to this model only. |
 | API key | Only if your server needs one. Obsidian keeps it in secret storage on this device. |
-| Embedding model | A one-time download, about 244 MB. It finds the cards that fit a note. |
+| Old download | Only there if you used version 0.4.0 or earlier. See below. |
 
-The Writing notes panel tells you when the server cannot be reached or the embedding model is missing, and what to do about each.
+The Writing notes panel tells you when the server cannot be reached or does not have the model, and what to do. If the server does not answer in 15 seconds, the panel tells you that too.
+
+## How it finds a craft card
+
+The language model says what a reader stumbles on. The plugin then looks for the cards that fit, and gives the best three to the language model, which writes the note. To find them, the plugin counts:
+
+- what the paragraph shows, such as "very" four times, eight sentences of the same length, or a line that ends on "the";
+- which words the reader used, compared with the words that readers use for each problem.
+
+This takes about a millisecond. The counts are for English. For text in another language, and for a problem that no count can show, such as a change of heart without a cause, the reader's words decide alone. So a language model that reads better also finds better cards.
+
+## If you used version 0.4.0 or earlier
+
+Those versions needed an embedding model, a download of about 244 MB. This version does not use it. The panel tells you if its files are still there and how large they are. Choose **Delete files** to get the space back, or **Keep files**. If you keep them, you can delete them later in the settings. The plugin deletes only the files that it downloaded, and only when you ask. If the folder or a file is a link, what it leads to stays, and the plugin tells you.
+
+If a sync tool copies the plugin's folder to other computers, install 0.5.0 on them first. Without the files, version 0.4.0 stops coaching until it downloads them again.
 
 ## Privacy and network use
 
-- The paragraph you coach, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. With a local server, they do not leave your machine.
-- The embedding model downloads once, on request, from Hugging Face (EmbeddingGemma) and jsDelivr (the ONNX runtime). Each file is checked against a SHA-256 hash. No writing is sent.
+- The paragraph you coach, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. With a local server and a local model, they do not leave your computer.
+- The plugin downloads nothing. It asks your server for its list of models, and connects to no other address.
+- The plugin sends text only to the model that is named in the settings, also when the server has only one other model.
+- Ollama can offer cloud models. These do not run on your computer: Ollama sends your text on. The plugin knows a cloud model only by its name, and marks each name with "cloud" in it. If you copied a cloud model to a name without that word, the plugin cannot tell.
 - The writing notes, with the paragraph each one is about, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
 - The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
 - The API key is not in these files. Obsidian keeps it on this device.
@@ -131,7 +150,6 @@ The Writing notes panel tells you when the server cannot be reached or the embed
 
 ## Credits
 
-- Card search: [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m), under the Gemma terms of use, run by [Transformers.js](https://github.com/huggingface/transformers.js).
 - The craft cards were written for this plugin.
 
 ## License

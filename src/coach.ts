@@ -1,25 +1,21 @@
-// One paragraph through ADR 0003: read, retrieve, write, gate.
+// One paragraph through ADR 0003: read, find Cards, write, gate.
 //
-// The model and the embedder are ports, so this runs under a test with no
-// server and no worker. No import from "obsidian".
+// The model is a port, so this runs under a test with no server. No import from "obsidian".
 
-import { QUERY_PREFIX, cardForPrompt } from './cards';
+import { cardForPrompt } from './cards';
 import type { Card, Family, Level } from './cards';
+import type { Finder } from './finder';
 import { gate } from './gate';
 import type { DraftNote } from './gate';
 import type { Message } from './llm';
 import { NOTE_SYSTEM, noteSchema, noteUser, readSchema, readSystem, readUser, retryUser } from './prompts';
-import { rankCards } from './retrieve';
-import type { Space } from './retrieve';
 
 export interface CoachPorts {
   chat(messages: Message[], schema: object, maxTokens: number): Promise<unknown>;
-  /** The raw embedding of one text, prefix included. */
-  embed(text: string): Promise<number[]>;
 }
 
 export interface CoachData {
-  space: Space;
+  find: Finder;
   cards: Map<string, Card>;
   families: Family[];
 }
@@ -56,7 +52,7 @@ export interface Coached {
   dropped: { claim: string; reason: string }[];
 }
 
-export type Stage = 'reading' | 'finding cards' | 'writing note';
+export type Stage = 'reading' | 'writing note';
 
 export interface RunControl {
   /** Called before each stage starts. */
@@ -110,9 +106,7 @@ export async function coachParagraph(
   const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [] };
 
   for (const claim of reading.claims.filter((c) => c.severity === 'primary')) {
-    step('finding cards');
-    const vector = await ports.embed(`${QUERY_PREFIX}${input.paragraph} ${claim.claim}`);
-    const offered = rankCards(data.space, vector).slice(0, OFFERED);
+    const offered = data.find({ paragraph: input.paragraph, claim: claim.claim, family: claim.family }).slice(0, OFFERED);
     const shown = offered.map((id) => data.cards.get(id)).filter((c): c is Card => c !== undefined).map(cardForPrompt);
     const messages: Message[] = [{ role: 'system', content: NOTE_SYSTEM }, { role: 'user', content: noteUser(claim.claim, shown, input.paragraph) }];
     const schema = noteSchema(offered);

@@ -22,6 +22,8 @@ export interface LlmConfig {
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+/** A list of names takes no thought. */
+const CHECK_TIMEOUT_MS = 15_000;
 
 export async function chatJson(cfg: LlmConfig, messages: Message[], schema: object, maxTokens: number): Promise<unknown> {
   const url = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
@@ -40,29 +42,21 @@ export async function chatJson(cfg: LlmConfig, messages: Message[], schema: obje
   if (key) headers['Authorization'] = `Bearer ${key}`;
 
   const timeoutMs = cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  let timer: number | undefined; // the DOM's setTimeout returns a number
-  const timeout = new Promise<never>((_, reject) => {
-    timer = window.setTimeout(() => reject(new Error(`no reply after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
-  });
+  const res = await within(timeoutMs, `no reply after ${Math.round(timeoutMs / 1000)} s`, cfg.fetcher(url, { method: 'POST', headers, body }));
+  if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}: ${res.text.slice(0, 200)}`);
+  const parsed = JSON.parse(res.text) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
+  const choice = parsed.choices?.[0];
+  const content = choice?.message?.content;
+  if (typeof content !== 'string') throw new Error('no message content in the reply');
+  if (!content.trim()) {
+    throw new Error(choice?.finish_reason === 'length'
+      ? `empty reply: the model used its whole ${maxTokens}-token budget before answering`
+      : `empty reply (finish_reason: ${choice?.finish_reason ?? 'absent'})`);
+  }
   try {
-    const res = await Promise.race([cfg.fetcher(url, { method: 'POST', headers, body }), timeout]);
-    if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}: ${res.text.slice(0, 200)}`);
-    const parsed = JSON.parse(res.text) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
-    const choice = parsed.choices?.[0];
-    const content = choice?.message?.content;
-    if (typeof content !== 'string') throw new Error('no message content in the reply');
-    if (!content.trim()) {
-      throw new Error(choice?.finish_reason === 'length'
-        ? `empty reply: the model used its whole ${maxTokens}-token budget before answering`
-        : `empty reply (finish_reason: ${choice?.finish_reason ?? 'absent'})`);
-    }
-    try {
-      return JSON.parse(content) as unknown;
-    } catch {
-      throw new Error(`the reply is not JSON: ${content.slice(0, 80)}`);
-    }
-  } finally {
-    window.clearTimeout(timer);
+    return JSON.parse(content) as unknown;
+  } catch {
+    throw new Error(`the reply is not JSON: ${content.slice(0, 80)}`);
   }
 }
 
@@ -81,20 +75,66 @@ export function explainError(message: string, cfg: Pick<LlmConfig, 'baseUrl' | '
 
 const missingModel = (model: string) => `The server has no model named “${model}”. With Ollama, run: ollama pull ${model}`;
 
-/** Ask the server which models it has, before the writer asks it to coach. */
-export async function checkServer(cfg: LlmConfig): Promise<{ ok: true } | { ok: false; problem: string }> {
+/**
+ * What a model's name says against it; '' when nothing does. A name is all
+ * that the list gives: a cloud model copied to a plain name passes for a local one.
+ */
+export function modelNote(model: string): string {
+  if (/cloud/i.test(model)) return 'may not be on this computer';
+  return isEmbedding(model) ? 'may be for search only' : '';
+}
+/** llama.cpp names a model by its path; the folders say nothing about it. */
+const isEmbedding = (model: string) => /embed|bge-|minilm|rerank/i.test(model.split(/[\\/]/).pop() ?? '');
+
+export type ServerCheck =
+  | { ok: true }
+  /** `choices`: the models that the server does have. */
+  | { ok: false; problem: string; choices?: string[] };
+
+/** Ask the server which models it has, before the writer asks it to coach. Only the model in the settings will do. */
+export async function checkServer(cfg: LlmConfig): Promise<ServerCheck> {
   const url = cfg.baseUrl.replace(/\/+$/, '') + '/models';
   const headers: Record<string, string> = {};
   const key = cfg.apiKey?.trim();
   if (key) headers['Authorization'] = `Bearer ${key}`;
+  const limit = cfg.timeoutMs ?? CHECK_TIMEOUT_MS;
   try {
-    const res = await cfg.fetcher(url, { method: 'GET', headers, body: '' });
+    const res = await within(limit, `No answer from ${cfg.baseUrl} in ${limit / 1000} s. Check the server address in the settings, or restart the server.`, cfg.fetcher(url, { method: 'GET', headers, body: '' }));
     if (res.status < 200 || res.status >= 300) return { ok: false, problem: explainError(`HTTP ${res.status}: ${res.text.slice(0, 200)}`, cfg) };
-    const listed = (JSON.parse(res.text) as { data?: { id?: string }[] }).data?.map((m) => m.id) ?? [];
-    // llama.cpp serves the one model it loaded whatever the request names it.
-    const found = listed.length === 1 || listed.includes(cfg.model) || listed.includes(`${cfg.model}:latest`);
-    return found ? { ok: true } : { ok: false, problem: missingModel(cfg.model) };
+    const listed = modelsIn(res.text);
+    if (!listed) return { ok: false, problem: `${cfg.baseUrl} did not answer with a list of models. Check the server address in the settings. For Ollama it ends in /v1.` };
+    if (listed.includes(cfg.model) || listed.includes(`${cfg.model}:latest`)) return { ok: true };
+    if (!listed.length) return { ok: false, problem: missingModel(cfg.model) };
+    const choices = [...listed.filter((id) => !isEmbedding(id)), ...listed.filter(isEmbedding)];
+    return { ok: false, problem: `The server has no model named “${cfg.model}”. ${choices.length === 1 ? 'It has one model:' : 'Choose one that it has:'}`, choices };
   } catch (e) {
     return { ok: false, problem: explainError(e instanceof Error ? e.message : String(e), cfg) };
+  }
+}
+
+/** The names in the answer, each once; null when it is no such list. */
+function modelsIn(text: string): string[] | null {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof answer !== 'object' || answer === null) return null;
+  const { data } = answer as { data?: unknown };
+  const ids = (Array.isArray(data) ? data : []).map((m: { id?: unknown } | null) => m?.id);
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))];
+}
+
+/** `work`, or an error that says `late` when it takes longer. The work itself goes on: `requestUrl` cannot be stopped. */
+async function within<T>(ms: number, late: string, work: Promise<T>): Promise<T> {
+  let timer: number | undefined; // the DOM's setTimeout returns a number
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(late)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    window.clearTimeout(timer);
   }
 }

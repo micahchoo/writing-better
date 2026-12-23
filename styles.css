@@ -69,6 +69,8 @@ body {
 .wb-setup-label { font-weight: var(--font-semibold); }
 .wb-setup-detail { color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .wb-setup-row button { flex: none; }
+.wb-only-model { overflow-wrap: anywhere; font-weight: var(--font-semibold); }
+.wb-models { flex: 1 1 11em; min-width: 0; max-width: 100%; }
 
 .wb-list { padding: var(--size-4-2) var(--size-4-3) var(--size-4-6); }
 .wb-empty { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-4) var(--size-4-1); color: var(--text-muted); font-size: var(--font-ui-small); text-wrap: pretty; }

@@ -29,12 +29,7 @@ export interface Family {
   text: string;
 }
 
-// embeddinggemma's retrieval prompts. A query and a Card are embedded with
-// different prefixes; scripts/bake.ts and the plugin must use the same ones.
-export const QUERY_PREFIX = 'task: search result | query: ';
-export const CARD_PREFIX = 'title: none | text: ';
-
-/** What retrieval matches a query against: trigger + symptoms. */
+/** What of the Card a reader's claim is matched with, beside data/cues.json. */
 export function cardText(c: Pick<Card, 'trigger' | 'symptoms'>): string {
   return `${c.trigger} ${c.symptoms}`;
 }
