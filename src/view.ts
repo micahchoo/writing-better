@@ -5,14 +5,17 @@
 // this panel makes it the active leaf, and a redraw between mousedown and
 // mouseup destroys the element under the pointer: the browser then
 // dispatches no click, and every action needed two (keep-writing's AskView
-// had the same defect). The list redraws only when what it shows changed;
+// had the same defect). A group redraws only when what it shows changed, so
+// typing in a long note redraws one paragraph's group and no more;
 // selection, the cursor's paragraph and a flash are class toggles.
 
 import { ItemView, Menu, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import type { Level } from './cards';
-import { groupsFor } from './marks';
-import type { Coaching, StoredNote } from './store';
+import { groupStatus, groupsFor } from './marks';
+import type { Group } from './marks';
+import { describeDone, describeRemoval, describeReturn, donePart } from './store';
+import type { Coaching, Removal, StoredNote } from './store';
 
 export const VIEW_TYPE = 'writing-better-notes';
 
@@ -33,7 +36,8 @@ export interface Problem {
 }
 
 export interface PanelHost {
-  current(): { path: string; basename: string; text: string; coachings: Coaching[] } | null;
+  /** `text` is null while the note is read or opened. */
+  current(): { path: string; basename: string; text: string | null; coachings: Coaching[] } | null;
   run(): RunState;
   problems(): Problem[];
   active(): string | null;
@@ -48,6 +52,15 @@ export interface PanelHost {
   reveal(note: StoredNote): void;
   select(id: string | null): void;
   dismiss(id: string): void;
+  /** The newest thing the writer removed from this note, which `undo` brings back. */
+  removal(): Removal | null;
+  /** True while that removal is recent enough to offer its undo in the open. */
+  offersUndo(): boolean;
+  undo(): void;
+  hideUndo(): void;
+  /** Newer notes that an undone coaching took out, which `takeNewer` brings back. */
+  newer(): Removal | null;
+  takeNewer(): void;
 }
 
 const LEVEL_LABEL: Record<Level, string> = { idea: 'Idea', structure: 'Structure', line: 'Line' };
@@ -75,10 +88,14 @@ export class NotesView extends ItemView {
   private progressFill: HTMLElement | null = null;
   private stopButton: HTMLButtonElement | null = null;
   private statusEl: HTMLElement | null = null;
+  private undoEl: HTMLElement | null = null;
+  private undoText: HTMLElement | null = null;
   private setupEl: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
-  /** What the list and the setup box last drew. A redraw that would draw the same is skipped. */
-  private drawn = '';
+  /** What each group last drew, by its paragraph. A redraw that would draw the same is skipped. */
+  private drawn = new Map<string, { key: string; el: HTMLElement }>();
+  /** The note the list shows; null when it shows none. */
+  private drawnPath: string | null = null;
   private drawnSetup = '';
   /** The paragraph holding the editor's cursor, marked again after a redraw. */
   private here: string | null = null;
@@ -89,6 +106,8 @@ export class NotesView extends ItemView {
     const root = this.contentEl;
     root.empty();
     root.addClass('wb-panel');
+    // So that a click on any words of the panel keeps the focus, and the undo key, here.
+    root.tabIndex = -1;
 
     const head = root.createDiv({ cls: 'wb-head' });
     this.nameEl = head.createDiv({ cls: 'wb-title' });
@@ -100,12 +119,7 @@ export class NotesView extends ItemView {
     whole.addEventListener('click', () => this.host.coachNote());
     const more = bar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'More' } });
     setIcon(more, 'more-horizontal');
-    more.addEventListener('click', (e) => {
-      const menu = new Menu();
-      menu.addItem((i) => i.setTitle('Coach the whole note').setIcon('messages-square').onClick(() => this.host.coachNote()));
-      menu.addItem((i) => i.setTitle('Clear done notes').setIcon('check-check').onClick(() => this.host.clearDone()));
-      menu.showAtMouseEvent(e);
-    });
+    more.addEventListener('click', (e) => this.moreMenu().showAtMouseEvent(e));
 
     this.progressEl = head.createDiv({ cls: 'wb-progress' });
     const line = this.progressEl.createDiv({ cls: 'wb-progress-line' });
@@ -115,10 +129,24 @@ export class NotesView extends ItemView {
     this.progressFill = this.progressEl.createDiv({ cls: 'wb-progress-track' }).createDiv({ cls: 'wb-progress-fill' });
     this.statusEl = head.createDiv({ cls: 'wb-status' });
 
+    this.undoEl = head.createDiv({ cls: 'wb-undo is-hidden' });
+    this.undoText = this.undoEl.createDiv({ cls: 'wb-undo-text', attr: { role: 'status' } });
+    const undo = this.undoEl.createEl('button', { cls: 'wb-undo-button', text: 'Undo' });
+    undo.addEventListener('click', () => this.host.undo());
+    const hide = this.undoEl.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Hide. You can still bring this back from the more menu' } });
+    setIcon(hide, 'x');
+    hide.addEventListener('click', () => this.host.hideUndo());
+
     this.setupEl = root.createDiv({ cls: 'wb-setup' });
-    this.listEl = root.createDiv({ cls: 'wb-list' });
+    this.listEl = root.createDiv({ cls: 'wb-list', attr: { tabindex: '-1' } });
     this.listEl.addEventListener('keydown', (e) => this.onKey(e));
-    this.drawn = '';
+    root.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || !this.host.removal()) return;
+      e.preventDefault();
+      this.host.undo();
+    });
+    this.drawn.clear();
+    this.drawnPath = null;
     this.drawnSetup = '';
     this.render();
     this.host.recheck();
@@ -128,10 +156,41 @@ export class NotesView extends ItemView {
     const cur = this.host.current();
     this.nameEl?.setText(cur?.basename ?? '');
     this.renderRun();
+    this.renderUndo();
     this.renderSetup();
     this.renderList(cur);
     this.markActive(this.host.active());
     this.markHere(this.here);
+  }
+
+  private moreMenu(): Menu {
+    const menu = new Menu();
+    const cur = this.host.current();
+    const done = cur && cur.text !== null ? donePart(cur.coachings, cur.text) : null;
+    const clear = done === null ? 'Clear done notes' : done.length ? `Clear ${describeDone(done)}` : 'No done notes to clear';
+    const last = this.host.removal();
+    const newer = this.host.newer();
+    menu.addItem((i) => i.setTitle('Coach the whole note').setIcon('messages-square').onClick(() => this.host.coachNote()));
+    menu.addItem((i) => i.setTitle(clear).setIcon('check-check').setDisabled(done?.length === 0).onClick(() => this.fromMenu(() => this.host.clearDone())));
+    if (last) menu.addItem((i) => i.setTitle(`Bring back ${describeReturn(last)}`).setIcon('undo-2').onClick(() => this.fromMenu(() => this.host.undo())));
+    if (newer) menu.addItem((i) => i.setTitle(`Bring back ${describeReturn(newer)}`).setIcon('redo-2').onClick(() => this.fromMenu(() => this.host.takeNewer())));
+    return menu;
+  }
+
+  /** A menu takes the focus with it when it closes. Keep it here, for the undo key. */
+  private fromMenu(act: () => void): void {
+    this.contentEl.focus({ preventScroll: true });
+    act();
+  }
+
+  /** What was just removed, and the way back, where the writer is looking. */
+  private renderUndo(): void {
+    // During a run the progress has this place; the result of the run stays in view above the offer.
+    const last = this.host.offersUndo() && !this.host.run().running ? this.host.removal() : null;
+    if (!last && this.undoEl?.contains(this.undoEl.ownerDocument.activeElement)) this.contentEl.focus({ preventScroll: true });
+    this.undoEl?.toggleClass('is-hidden', !last);
+    const text = last ? describeRemoval(last) : '';
+    if (this.undoText?.getText() !== text) this.undoText?.setText(text);
   }
 
   private renderRun(): void {
@@ -173,56 +232,104 @@ export class NotesView extends ItemView {
   private renderList(cur: ReturnType<PanelHost['current']>): void {
     const root = this.listEl;
     if (!root) return;
-    const groups = cur ? groupsFor(cur.coachings, cur.text) : [];
-    const key = JSON.stringify([cur?.path, groups.map((g) => [g.coaching.paragraph, g.coaching.sayback, g.from === null, g.notes.map((n) => [n.note.id, n.state])])]);
-    if (key === this.drawn) return;
-    this.drawn = key;
-    root.empty();
-    if (!cur) {
-      root.createDiv({ cls: 'wb-empty', text: 'Open a note to see its notes.' });
+    const path = cur?.path ?? null;
+    if (cur && cur.text === null) {
+      // Being read: keep what stands, unless it is another note's.
+      if (path !== this.drawnPath) this.emptyList(root, path);
       return;
     }
+    const groups = cur && cur.text !== null ? groupsFor(cur.coachings, cur.text) : [];
     if (!groups.length) {
+      if (path === this.drawnPath && root.firstElementChild?.hasClass('wb-empty')) return;
+      const refocus = this.keepFocus(root);
+      this.emptyList(root, path);
+      refocus();
       const empty = root.createDiv({ cls: 'wb-empty' });
+      if (!cur) {
+        empty.setText('Open a note to see its notes.');
+        return;
+      }
       empty.createDiv({ text: 'Put your cursor in a paragraph, then choose Coach paragraph.' });
       empty.createDiv({ text: 'The coach reads it as a stranger would, says what it noticed, and names one edit to try. It never rewrites your words.' });
       return;
     }
-    for (const g of groups) {
+    if (path !== this.drawnPath || !this.drawn.size) this.emptyList(root, path);
+    const refocus = this.keepFocus(root);
+    const stale = new Map(this.drawn);
+    this.drawn.clear();
+    const els = groups.map((g) => {
       const para = g.coaching.paragraph;
-      const open = g.notes.filter((n) => n.state === 'open').length;
-      const group = root.createDiv({ cls: 'wb-group' });
-      group.dataset.paragraph = para;
-      group.toggleClass('is-folded', this.folded.has(para));
-      group.toggleClass('is-gone', g.from === null);
+      const key = JSON.stringify([g.coaching.sayback, groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]);
+      const was = stale.get(para);
+      const el = was?.key === key ? was.el : this.drawGroup(g);
+      if (was?.el === el) stale.delete(para);
+      this.drawn.set(para, { key, el });
+      return el;
+    });
+    for (const { el } of stale.values()) el.remove();
+    for (const [i, el] of els.entries()) if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
+    refocus();
+  }
 
-      const head = group.createDiv({ cls: 'wb-group-head' });
-      const fold = head.createEl('button', { cls: 'wb-fold clickable-icon', attr: { 'aria-label': 'Fold', 'aria-expanded': String(!this.folded.has(para)) } });
-      setIcon(fold, 'chevron-down');
-      fold.addEventListener('click', () => {
-        const now = !this.folded.has(para);
-        if (now) this.folded.add(para);
-        else this.folded.delete(para);
-        group.toggleClass('is-folded', now);
-        fold.setAttr('aria-expanded', String(!now));
-      });
-      const words = head.createDiv({ cls: 'wb-group-words' });
-      // 0.1.0 kept no Sayback; the paragraph's opening says which one it is.
-      if (g.coaching.sayback) words.createDiv({ cls: 'wb-sayback', text: g.coaching.sayback });
-      else words.createDiv({ cls: 'wb-sayback is-opening', text: `${para.split(/\s+/).slice(0, 10).join(' ')}…` });
-      words.createDiv({
-        cls: 'wb-group-meta',
-        text: g.from === null ? 'This paragraph is no longer in the note.' : open ? `${open} ${open === 1 ? 'note' : 'notes'}` : 'Reads well. Nothing to note.',
-      });
-      if (g.from !== null) {
-        const again = head.createEl('button', { cls: 'wb-again clickable-icon', attr: { 'aria-label': 'Coach this paragraph again' } });
-        setIcon(again, 'refresh-cw');
-        again.addEventListener('click', () => this.host.askAgain(para));
-      }
+  private emptyList(root: HTMLElement, path: string | null): void {
+    root.empty();
+    this.drawn.clear();
+    this.drawnPath = path;
+  }
 
-      const body = group.createDiv({ cls: 'wb-group-body' });
-      for (const { note: n, state } of g.notes) this.drawNote(body, n, state);
+  /**
+   * A redraw can destroy the element that has the focus, and the keys go with
+   * it. Afterwards the note keeps the focus; if it is gone, the one after it
+   * has it, so Delete can be pressed again. A mouse click leaves it on the
+   * list, where the undo key still works.
+   */
+  private keepFocus(root: HTMLElement): () => void {
+    const held = root.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
+    if (!held || held === root) return () => {};
+    const order = this.notes().map((el) => el.dataset.note);
+    const at = held.hasClass('wb-note') ? order.indexOf((held as HTMLElement).dataset.note) : -1;
+    return () => {
+      if (root.contains(held)) return;
+      const now = new Map(this.notes().map((el) => [el.dataset.note, el]));
+      const next = at < 0 ? undefined : [...order.slice(at), ...order.slice(0, at).reverse()].find((id) => now.has(id));
+      (now.get(next) ?? root).focus({ preventScroll: next === undefined });
+    };
+  }
+
+  private drawGroup(g: Group): HTMLElement {
+    const para = g.coaching.paragraph;
+    const group = createDiv({ cls: 'wb-group' });
+    group.dataset.paragraph = para;
+    group.toggleClass('is-folded', this.folded.has(para));
+    group.toggleClass('is-gone', g.from === null);
+
+    const head = group.createDiv({ cls: 'wb-group-head' });
+    const fold = head.createEl('button', { cls: 'wb-fold clickable-icon', attr: { 'aria-label': 'Fold', 'aria-expanded': String(!this.folded.has(para)) } });
+    setIcon(fold, 'chevron-down');
+    fold.addEventListener('click', () => {
+      const now = !this.folded.has(para);
+      if (now) this.folded.add(para);
+      else this.folded.delete(para);
+      group.toggleClass('is-folded', now);
+      fold.setAttr('aria-expanded', String(!now));
+    });
+    const words = head.createDiv({ cls: 'wb-group-words' });
+    // 0.1.0 kept no Sayback; the paragraph's opening says which one it is.
+    if (g.coaching.sayback) words.createDiv({ cls: 'wb-sayback', text: g.coaching.sayback });
+    else words.createDiv({ cls: 'wb-sayback is-opening', text: `${para.split(/\s+/).slice(0, 10).join(' ')}…` });
+    words.createDiv({
+      cls: 'wb-group-meta',
+      text: groupStatus(g),
+    });
+    if (g.from !== null) {
+      const again = head.createEl('button', { cls: 'wb-again clickable-icon', attr: { 'aria-label': 'Coach this paragraph again' } });
+      setIcon(again, 'refresh-cw');
+      again.addEventListener('click', () => this.host.askAgain(para));
     }
+
+    const body = group.createDiv({ cls: 'wb-group-body' });
+    for (const { note: n, state } of g.notes) this.drawNote(body, n, state);
+    return group;
   }
 
   private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone'): void {
@@ -276,7 +383,6 @@ export class NotesView extends ItemView {
       const n = cur?.coachings.flatMap((c) => c.notes).find((x) => x.id === id);
       if (n && card.hasClass('is-open')) this.host.reveal(n);
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      (all[i + 1] ?? all[i - 1])?.focus();
       this.host.dismiss(id);
     } else {
       return;

@@ -43,6 +43,7 @@ body {
 /* ---------------------------------------------------------------- Panel */
 
 .wb-panel { padding: 0; }
+.wb-panel:focus { outline: none; }
 .wb-head { position: sticky; top: 0; z-index: 1; padding: var(--size-4-3) var(--size-4-3) var(--size-4-2); background-color: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); }
 .wb-title { margin-bottom: var(--size-4-2); color: var(--text-normal); font-weight: var(--font-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-bar { display: flex; align-items: center; gap: var(--size-4-1); }
@@ -54,12 +55,17 @@ body {
 .wb-stop { flex: none; }
 .wb-progress-track { height: 3px; margin-top: var(--size-4-1); border-radius: 2px; background-color: var(--background-modifier-border); overflow: hidden; }
 .wb-progress-fill { height: 100%; width: 0; background-color: var(--interactive-accent); transition: width 300ms ease-out; }
-.wb-head .is-hidden, .wb-setup.is-hidden { display: none; }
+.wb-undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--size-4-1); margin-top: var(--size-4-2); padding: var(--size-4-1) var(--size-4-1) var(--size-4-1) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background-color: var(--background-primary); font-size: var(--font-ui-small); }
+/* In a sidebar at its default width the words take a line of their own, and the buttons stand under them. */
+.wb-undo-text { flex: 1 1 11em; min-width: 0; color: var(--text-normal); line-height: 1.4; overflow-wrap: anywhere; }
+.wb-undo-button { flex: none; }
+.wb-list:focus { outline: none; }
+.wb-head .is-hidden, .wb-undo.is-hidden, .wb-setup.is-hidden { display: none; }
 
 .wb-setup { margin: var(--size-4-3); padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background-color: var(--background-primary-alt); }
-.wb-setup-row { display: flex; align-items: center; gap: var(--size-4-3); padding: var(--size-4-2) 0; }
+.wb-setup-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2) var(--size-4-3); padding: var(--size-4-2) 0; }
 .wb-setup-row + .wb-setup-row { border-top: 1px solid var(--background-modifier-border); }
-.wb-setup-words { flex: 1; min-width: 0; }
+.wb-setup-words { flex: 1 1 11em; min-width: 0; }
 .wb-setup-label { font-weight: var(--font-semibold); }
 .wb-setup-detail { color: var(--text-muted); font-size: var(--font-ui-small); }
 .wb-setup-row button { flex: none; }

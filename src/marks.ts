@@ -3,7 +3,8 @@
 // No import from "obsidian" or CodeMirror, so it runs under a test.
 
 import type { Level } from './cards';
-import { anchor, currentParagraph, noteState } from './store';
+import { anchor, currentParagraph } from './locate';
+import { noteState } from './store';
 import type { Coaching, NoteState, StoredNote } from './store';
 
 export interface Mark {
@@ -51,6 +52,15 @@ export function stepTo<T extends { from: number }>(marks: T[], cursor: number, d
     if (m && m.from < cursor) return m;
   }
   return marks.at(-1) ?? null;
+}
+
+/** What a group's line says about its notes. */
+export function groupStatus(g: Group): string {
+  const open = g.notes.filter((n) => n.state === 'open').length;
+  if (g.from === null) return 'This paragraph is no longer in the note.';
+  if (open) return `${open} ${open === 1 ? 'note' : 'notes'}`;
+  if (g.notes.length) return g.notes.length === 1 ? 'You rewrote the words of its note.' : `You rewrote the words of all ${g.notes.length} notes.`;
+  return g.coaching.emptied ? 'No notes left.' : 'Reads well. Nothing to note.';
 }
 
 const LEVEL_ORDER: Record<Level, number> = { idea: 0, structure: 1, line: 2 };

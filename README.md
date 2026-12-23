@@ -34,9 +34,21 @@ To coach a whole note, run **Coach this note**. It skips any paragraph it has al
 | Check | How to tell, without the coach, whether the edit worked. |
 | Level | Idea, structure or line. An idea note comes first, because a line edit assumes the idea is settled. |
 
-The marks in the editor take their colour from the Level. A number beside each coached paragraph counts its open notes, and a tick means the paragraph reads well.
+The marks in the editor take their colour from the Level. A number beside each coached paragraph counts its open notes, and a tick means it has no open notes.
 
-When you change the quoted words, the note shows **Rewritten**. **Clear done notes** removes those notes.
+When you change the quoted words, the note shows **Rewritten**. To remove those notes, open the panel's **More** menu and choose **Clear done notes**. The menu item says how many will go.
+
+## Bring a note back
+
+When you dismiss or clear notes, the panel says what went and shows **Undo**. Undo puts the notes back. Select it again to go one step further back.
+
+When you coach a paragraph again, the new notes replace the older ones. **Undo** brings the older notes back and puts the newer ones away. To use the newer ones after all, open the **More** menu and choose **Bring back**, which names the newer notes. Coaching a whole note is one step to undo.
+
+If you split a paragraph and coach one half, the open notes on the other half stay.
+
+You can also undo later, after a restart too. Open the note, then choose **Bring back** in the panel's **More** menu, or run **Bring back the last removed notes**. The plugin keeps the last 50 removals, for up to 30 days.
+
+If you delete a file, its writing notes wait for 30 days. They return when a file with their paragraphs is in that place again. If you move a file outside Obsidian while Obsidian is open, its notes follow it.
 
 ## In the editor and the panel
 
@@ -47,6 +59,7 @@ When you change the quoted words, the note shows **Rewritten**. **Clear done not
 | Click a quote in the panel | Selects the words in the editor. |
 | ↑ and ↓ in the panel | Move between notes. |
 | Enter / Delete in the panel | Go to the words / dismiss the note. |
+| Ctrl+Z (Cmd+Z on a Mac) in the panel | Bring back what you last dismissed, cleared or replaced in this note. |
 | Coach again (↻ on a group) | Coaches that one paragraph afresh. |
 
 You can give hotkeys to **Go to the next writing note** and **Go to the previous writing note**.
@@ -66,7 +79,7 @@ The Writing notes panel tells you when the server cannot be reached or the embed
 
 - The paragraph you coach, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. With a local server, they do not leave your machine.
 - The embedding model downloads once, on request, from Hugging Face (EmbeddingGemma) and jsDelivr (the ONNX runtime). Each file is checked against a SHA-256 hash. No writing is sent.
-- The notes are kept in the plugin's data, keyed by file path. The plugin never writes to your notes.
+- The notes are kept in the plugin's data, keyed by file path. So are the notes you removed in the last 30 days, with the paragraph each one is about. The plugin never writes to your notes.
 
 ## Requirements
 

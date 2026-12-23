@@ -4,14 +4,15 @@
 // Coaching goes to plugin data keyed by path, the panel lists it and the
 // editor marks its Quotes. The note's text is never written.
 
-import { MarkdownView, Notice, Plugin, requestUrl } from 'obsidian';
-import type { Editor, TFile, WorkspaceLeaf } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile, requestUrl } from 'obsidian';
+import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import { downloadModel, missingFiles, readModel } from './assets';
 import type { Card, Family } from './cards';
 import { Stopped, coachParagraph } from './coach';
 import type { CoachData, CoachPorts, Stage } from './coach';
 import { Embedder } from './embedder';
 import { highlightExtension } from './highlight';
+import { anchor, currentParagraph } from './locate';
 import { chatJson, checkServer, explainError } from './llm';
 import type { Fetcher, LlmConfig } from './llm';
 import { coachingAt, marksFor, stepTo } from './marks';
@@ -20,17 +21,24 @@ import { paragraphAt, paragraphs } from './paragraphs';
 import type { Paragraph } from './paragraphs';
 import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
-import { anchor, clearDone, coachingsFor, currentParagraph, dismiss, emptyStore, isFresh, loadStore, putCoaching, removePath, renamePath } from './store';
-import type { NoteStore, StoredNote } from './store';
+import { adoptMoved, clearDone, coachingsFor, describeReturn, dismiss, emptyStore, isFresh, lastRemoval, lastUndone, loadStore, putCoaching, redoReplacement, removePath, renamePath, restorePath, undoRemoval } from './store';
+import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import type { Problem, RunState } from './view';
 import cardsJson from '../data/cards.json';
 import familiesJson from '../data/families.json';
 import spaceJson from '../data/space.json';
 
+const NOT_READY = 'This note is still opening. Try again in a moment.';
 const SECRET = 'writing-better-api-key';
 /** A paragraph shorter than this is not worth a model call when coaching a whole note. */
 const MIN_WORDS = 12;
+/** A file deleted and one created within this time can be one file, moved outside Obsidian. */
+const MOVE_MS = 10_000;
+/** How long to wait for an editor to hold the text of its own file. */
+const OPENING_MS = 3000;
+/** Text as it is compared between the disk and a view: Obsidian drops the byte order mark and may change line ends. */
+const plain = (s: string) => s.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 
 const fetcher: Fetcher = async (url, init) => {
   const body = init.method === 'GET' ? undefined : init.body;
@@ -39,6 +47,16 @@ const fetcher: Fetcher = async (url, init) => {
 };
 
 const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'finding cards': 'finding cards', 'writing note': 'writing a note' };
+
+/**
+ * What the view last loaded from or saved to its file; null while it loads.
+ * Obsidian does not document `lastSavedData`. If it goes, `data` serves: that
+ * one follows the typing, so notes then wait for the save after each edit.
+ */
+function onDisk(view: MarkdownView): string | null {
+  const { lastSavedData } = view as MarkdownView & { lastSavedData?: string | null };
+  return lastSavedData === undefined ? view.data : lastSavedData;
+}
 
 interface Saved {
   settings?: Partial<WritingBetterSettings>;
@@ -60,6 +78,16 @@ export default class WritingBetterPlugin extends Plugin {
   private activeNote: string | null = null;
   /** The file the panel follows: the last Markdown file that was active. */
   private followed: TFile | null = null;
+  /** The followed file's text while no editor has it open. */
+  private closed: { file: TFile; text: string } | null = null;
+  /** With what each view was last seen to hold its own file: that file, its text on the disk, the text in the editor. */
+  private proven = new WeakMap<MarkdownView, { file: TFile; data: string; text: string }>();
+  /** Files created in the last seconds. */
+  private created: { file: TFile; at: number }[] = [];
+  /** The file whose text is awaited for the panel. */
+  private reading: TFile | null = null;
+  /** The panel offers to undo a removal made after this. An older one is in the More menu. */
+  private offerUndoAfter = Date.now();
 
   override async onload(): Promise<void> {
     await this.loadSaved();
@@ -84,9 +112,15 @@ export default class WritingBetterPlugin extends Plugin {
       clearDone: () => void this.clearDone(),
       recheck: () => void this.recheck(),
       download: () => void this.downloadModel().catch((e: unknown) => new Notice(e instanceof Error ? e.message : String(e))),
-      reveal: (n) => this.reveal(n),
+      reveal: (n) => void this.reveal(n),
       select: (id) => this.select(id),
       dismiss: (id) => void this.dismiss(id),
+      removal: () => this.removal(),
+      offersUndo: () => (this.removal()?.at ?? 0) > this.offerUndoAfter,
+      undo: () => void this.undo(),
+      hideUndo: () => this.hideUndo(),
+      newer: () => this.followed && lastUndone(this.store, this.followed.path),
+      takeNewer: () => void this.takeNewer(),
     }));
     const marks = highlightExtension({
       coachingsOf: (path) => coachingsFor(this.store, path),
@@ -107,6 +141,11 @@ export default class WritingBetterPlugin extends Plugin {
       if (!checking) this.stop();
       return true;
     } });
+    this.addCommand({ id: 'undo-removal', name: 'Bring back the last removed notes', checkCallback: (checking) => {
+      if (!this.removal()) return false;
+      if (!checking) void this.undo();
+      return true;
+    } });
     this.addCommand({ id: 'open-panel', name: 'Open writing notes', callback: () => void this.openPanel() });
     this.registerEvent(this.app.workspace.on('editor-menu', (menu) => {
       menu.addItem((i) => i.setTitle('Coach this paragraph').setIcon('message-square-text').setSection('writing-better').onClick(() => void this.coachAtCursor()));
@@ -115,10 +154,34 @@ export default class WritingBetterPlugin extends Plugin {
 
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.follow()));
     this.registerEvent(this.app.workspace.on('editor-change', () => this.renderPanels()));
-    this.registerEvent(this.app.vault.on('rename', (file, old) => void this.update(renamePath(this.store, old, file.path))));
-    this.registerEvent(this.app.vault.on('delete', (file) => void this.update(removePath(this.store, file.path))));
+    this.registerEvent(this.app.vault.on('rename', (file, old) => {
+      void this.update(renamePath(this.store, old, file.path));
+      void this.restore(file);
+    }));
+    this.registerEvent(this.app.vault.on('delete', (file) => {
+      if (file === this.followed) this.followed = null;
+      void this.update(removePath(this.store, file.path, Date.now()));
+      this.follow();
+      void this.followMoves();
+    }));
+    this.registerEvent(this.app.vault.on('modify', (file) => {
+      if (file === this.closed?.file) this.closed = null;
+      if (file === this.reading) this.reading = null;
+      if (file === this.followed) this.renderPanels();
+      void this.restore(file);
+    }));
     this.addSettingTab(new WritingBetterSettingTab(this.app, this));
-    this.app.workspace.onLayoutReady(() => this.follow());
+    this.app.workspace.onLayoutReady(() => {
+      this.follow();
+      // Before the layout is ready, Obsidian says "create" for every file in the vault.
+      this.registerEvent(this.app.vault.on('create', (file) => {
+        void this.restore(file);
+        if (!(file instanceof TFile) || file.extension !== 'md') return;
+        this.created = [...this.created.filter((c) => Date.now() - c.at < MOVE_MS), { file, at: Date.now() }];
+        void this.followMoves();
+      }));
+      for (const path of Object.keys(this.store.deleted)) void this.restore(this.app.vault.getAbstractFileByPath(path));
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -148,6 +211,27 @@ export default class WritingBetterPlugin extends Plugin {
     this.refreshMarks();
     this.renderPanels();
     await this.persist();
+  }
+
+  /** Give a file that came back after a deletion the notes it had. */
+  private async restore(file: TAbstractFile | null): Promise<void> {
+    if (!(file instanceof TFile) || !this.store.deleted[file.path]) return;
+    // From the disk: an editor that is opening this file can still hold the text of the note before it.
+    const text = await this.app.vault.read(file).catch(() => null);
+    if (text !== null) await this.update(restorePath(this.store, file.path, text));
+  }
+
+  /** A file moved outside Obsidian is seen as one deleted and one created, in either order. */
+  private async followMoves(): Promise<void> {
+    const now = Date.now();
+    const gone = Object.entries(this.store.deleted).filter(([, d]) => now - d.at < MOVE_MS).map(([path]) => path);
+    if (!gone.length) return;
+    for (const { file, at } of this.created) {
+      if (now - at >= MOVE_MS || coachingsFor(this.store, file.path).length) continue;
+      const text = await this.app.vault.read(file).catch(() => null);
+      if (text === null) continue;
+      for (const path of gone) if (path !== file.path && !this.app.vault.getFileByPath(path)) await this.update(adoptMoved(this.store, path, file.path, text));
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -215,14 +299,79 @@ export default class WritingBetterPlugin extends Plugin {
     return view?.file ? { view, editor: view.editor, file: view.file } : null;
   }
 
+  private viewOf(file: TFile | null): MarkdownView | null {
+    if (!file) return null;
+    return this.app.workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === file) ?? null;
+  }
+
   private followedView(): MarkdownView | null {
-    return this.app.workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === this.followed) ?? null;
+    return this.viewOf(this.followed);
+  }
+
+  /**
+   * The editor's text, or null while it can be another note's: Obsidian names
+   * the new file first and loads its text later, on a slow disk seconds later,
+   * and says nothing in between. So a view is trusted once what it last loaded
+   * or saved is what its file holds. A save keeps that trust: it writes the
+   * text last seen in the editor. A click on the panel can cause one.
+   */
+  private editorText(view: MarkdownView): string | null {
+    const seen = this.proven.get(view);
+    const data = onDisk(view);
+    if (!seen || data === null || seen.file !== view.file || (seen.data !== data && seen.text !== data)) return null;
+    seen.data = data;
+    seen.text = view.editor.getValue();
+    return seen.text;
+  }
+
+  private async prove(view: MarkdownView): Promise<void> {
+    const file = view.file;
+    const disk = file && await this.app.vault.read(file).catch(() => null);
+    const data = onDisk(view);
+    if (!file || disk === null || data === null || view.file !== file) return;
+    if (plain(disk) === plain(data)) this.proven.set(view, { file, data, text: data });
+  }
+
+  /**
+   * The file's text as the writer has it: the open editor's, else the disk's;
+   * null when it cannot be had. A note may be judged against this only. An
+   * empty string stood for "not open" until 0.3.0, so with the note closed
+   * each note looked done, and Clear done took them all.
+   */
+  private async textOf(file: TFile): Promise<string | null> {
+    const until = Date.now() + OPENING_MS;
+    for (;;) {
+      const view = this.viewOf(file);
+      if (view) {
+        const text = this.editorText(view);
+        if (text !== null) return text;
+        await this.prove(view);
+        if (this.viewOf(file) === view && this.editorText(view) !== null) continue;
+      } else {
+        const text = await this.app.vault.read(file).catch(() => null);
+        if (!this.viewOf(file)) return text;
+      }
+      if (Date.now() > until) return null;
+      await new Promise((done) => window.setTimeout(done, 30));
+    }
+  }
+
+  /** The view that shows this file, opened if it is not open. */
+  private async openView(file: TFile): Promise<MarkdownView | null> {
+    const open = this.viewOf(file);
+    if (open) return open;
+    // After a restart a tab in the background holds no view until it is shown.
+    const waiting = this.app.workspace.getLeavesOfType('markdown').find((l) => l.getViewState().state?.file === file.path);
+    if (waiting) await this.app.workspace.revealLeaf(waiting);
+    else await this.app.workspace.getLeaf(false).openFile(file);
+    return this.viewOf(file);
   }
 
   private async coachAtCursor(): Promise<void> {
     const at = this.editor();
     if (!at) return void new Notice('Open a note first.');
-    const text = at.editor.getValue();
+    const text = await this.textOf(at.file);
+    if (text === null) return void new Notice(NOT_READY);
     const p = paragraphAt(text, at.editor.posToOffset(at.editor.getCursor()));
     if (!p) return void new Notice('Click inside a paragraph of prose first.');
     await this.run(at.file, [p], text, 0);
@@ -231,8 +380,10 @@ export default class WritingBetterPlugin extends Plugin {
   private async coachWholeNote(): Promise<void> {
     const at = this.editor();
     if (!at) return void new Notice('Open a note first.');
-    const text = at.editor.getValue();
-    const long = paragraphs(text).filter((p) => p.text.split(/\s+/).length >= MIN_WORDS);
+    const text = await this.textOf(at.file);
+    if (text === null) return void new Notice(NOT_READY);
+    const seen = new Set<string>();
+    const long = paragraphs(text).filter((p) => !seen.has(p.text) && seen.add(p.text)).filter((p) => p.text.split(/\s+/).length >= MIN_WORDS);
     if (!long.length) return void new Notice('This note has no paragraph long enough to coach.');
     const ps = long.filter((p) => !isFresh(this.store, at.file.path, p.text));
     if (!ps.length) {
@@ -243,13 +394,14 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   private async askAgain(coached: string): Promise<void> {
-    const view = this.followedView();
-    if (!view?.file) return;
-    const text = view.editor.getValue();
+    const file = this.followed;
+    const text = file && await this.textOf(file);
+    if (!file) return;
+    if (text === null) return void new Notice(NOT_READY);
     const now = currentParagraph(text, coached);
     const p = now && paragraphs(text).find((x) => x.from === now.from);
     if (!p) return void new Notice('That paragraph is no longer in the note.');
-    await this.run(view.file, [p], text, 0);
+    await this.run(file, [p], text, 0);
   }
 
   private async run(file: TFile, ps: Paragraph[], text: string, skipped: number): Promise<void> {
@@ -263,6 +415,7 @@ export default class WritingBetterPlugin extends Plugin {
     const stopper = new AbortController();
     this.stopper = stopper;
     const ports = this.ports();
+    const run = Date.now();
     let made = 0;
     let done = 0;
     let ending = '';
@@ -273,13 +426,17 @@ export default class WritingBetterPlugin extends Plugin {
           signal: stopper.signal,
           onStage: (stage) => this.setRun({ text: `${where}${STAGE_TEXT[stage]}…` }),
         });
+        if (!this.app.vault.getFileByPath(file.path)) {
+          ending = 'Stopped: the note was deleted.';
+          break;
+        }
         const now = Date.now();
         const notes: StoredNote[] = r.notes.map((n, k) => ({ ...n, id: `${now}-${i}-${k}`, paragraph: p.text, at: now }));
         made += notes.length;
         done++;
         this.setRun({ done });
-        const current = this.app.vault.getAbstractFileByPath(file.path) ? await this.app.vault.cachedRead(file) : text;
-        await this.update(putCoaching(this.store, file.path, current, { paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now));
+        // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
+        await this.update(putCoaching(this.store, file.path, text, { paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes }, now, run));
       }
     } catch (e) {
       if (e instanceof Stopped) {
@@ -309,16 +466,60 @@ export default class WritingBetterPlugin extends Plugin {
     this.renderPanels();
   }
 
+  /** Change the followed note's Coachings, judged against its text as it is now. */
+  private async change(act: (path: string, text: string) => NoteStore): Promise<void> {
+    const file = this.followed;
+    if (!file) return;
+    const text = await this.textOf(file);
+    if (text === null) return void new Notice(`${NOT_READY} Its writing notes were left as they are.`);
+    await this.update(act(file.path, text));
+  }
+
   private async dismiss(id: string): Promise<void> {
-    const at = this.current();
-    if (!at) return;
     if (this.activeNote === id) this.activeNote = null;
-    await this.update(dismiss(this.store, at.path, id, at.text, Date.now()));
+    await this.change((path, text) => dismiss(this.store, path, id, text, Date.now()));
   }
 
   private async clearDone(): Promise<void> {
-    const at = this.current();
-    if (at) await this.update(clearDone(this.store, at.path, at.text, Date.now()));
+    await this.change((path, text) => {
+      const next = clearDone(this.store, path, text, Date.now());
+      if (next === this.store) new Notice('No done notes to clear.');
+      return next;
+    });
+  }
+
+  /** What an undo would bring back to the followed note. */
+  private removal(): Removal | null {
+    return this.followed && lastRemoval(this.store, this.followed.path);
+  }
+
+  private async undo(): Promise<void> {
+    const back = this.removal();
+    if (!back) return;
+    await this.change((path, text) => (this.removal() === back ? undoRemoval(this.store, path, text, Date.now()) : this.store));
+    if (this.removal() === back) return;
+    if (back.how === 'replaced' && !this.runState.running) this.setRun({ text: 'The older notes are back. To use the newer ones, open the more menu.' });
+    this.show(back);
+  }
+
+  private async takeNewer(): Promise<void> {
+    const newer = this.followed && lastUndone(this.store, this.followed.path);
+    if (!newer) return;
+    await this.change((path, text) => redoReplacement(this.store, path, text, Date.now()));
+    if (!this.runState.running) this.setRun({ text: 'The newer notes are back.' });
+    this.show(newer);
+  }
+
+  private show(back: Removal): void {
+    const [first] = back.coachings.flatMap((c) => c.notes);
+    const panels = this.panels();
+    if (first) for (const view of panels) view.showNote(first.id);
+    if (!panels.length) new Notice(`Brought back ${describeReturn(back)}.`);
+  }
+
+  private hideUndo(): void {
+    this.offerUndoAfter = Date.now();
+    this.renderPanels();
   }
 
   // ---------------------------------------------------------------------------
@@ -354,10 +555,27 @@ export default class WritingBetterPlugin extends Plugin {
     return this.app.workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView)?.file ?? null;
   }
 
-  private current(): { path: string; basename: string; text: string; coachings: ReturnType<typeof coachingsFor> } | null {
+  /** The followed note. Its text is null until it is certain to be this note's. */
+  private current(): { path: string; basename: string; text: string | null; coachings: ReturnType<typeof coachingsFor> } | null {
     const file = this.followed;
     if (!file) return null;
-    return { path: file.path, basename: file.basename, text: this.followedView()?.editor.getValue() ?? '', coachings: coachingsFor(this.store, file.path) };
+    const view = this.followedView();
+    const text = view ? this.editorText(view) : this.closed?.file === file ? this.closed.text : null;
+    if (text === null) void this.catchUp(file);
+    return { path: file.path, basename: file.basename, text, coachings: coachingsFor(this.store, file.path) };
+  }
+
+  /** Draw the panel again as soon as the followed note's text can be had. */
+  private async catchUp(file: TFile): Promise<void> {
+    if (this.reading === file) return;
+    this.reading = file;
+    const text = await this.textOf(file);
+    // The file changed, or the writer moved on, while it was awaited.
+    if (this.reading !== file) return this.followed === file ? this.catchUp(file) : undefined;
+    this.reading = null;
+    if (text === null || this.followed !== file) return;
+    if (!this.viewOf(file)) this.closed = { file, text };
+    this.renderPanels();
   }
 
   private renderPanels(): void {
@@ -380,7 +598,7 @@ export default class WritingBetterPlugin extends Plugin {
 
   private cursorMoved(path: string, offset: number): void {
     const at = this.current();
-    if (!at || path !== at.path) return;
+    if (!at || at.text === null || path !== at.path) return;
     const here = at.coachings.length ? coachingAt(at.coachings, at.text, offset)?.paragraph ?? null : null;
     for (const view of this.panels()) view.markHere(here);
   }
@@ -388,7 +606,8 @@ export default class WritingBetterPlugin extends Plugin {
   private step(editor: Editor, dir: 1 | -1): void {
     const at = this.current();
     if (!at) return;
-    const text = editor.getValue();
+    const text = at.text;
+    if (text === null) return void new Notice(NOT_READY);
     const next = stepTo(marksFor(at.coachings, text, null).marks, editor.posToOffset(editor.getCursor('from')), dir);
     if (!next) return void new Notice('No writing notes in this note.');
     const range = { from: editor.offsetToPos(next.from), to: editor.offsetToPos(next.to) };
@@ -397,10 +616,11 @@ export default class WritingBetterPlugin extends Plugin {
     this.pick(at.path, next.id);
   }
 
-  private reveal(n: StoredNote): void {
-    const view = this.followedView();
-    if (!view) return;
-    const at = anchor(n, view.editor.getValue());
+  private async reveal(n: StoredNote): Promise<void> {
+    const view = this.followed && await this.openView(this.followed);
+    const text = this.followed && await this.textOf(this.followed);
+    if (!view || text === null) return;
+    const at = anchor(n, text);
     if (!at) return;
     const range = { from: view.editor.offsetToPos(at.from), to: view.editor.offsetToPos(at.to) };
     this.select(n.id);

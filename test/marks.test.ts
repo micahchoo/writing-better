@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { coachingAt, groupsFor, marksFor, stepTo } from '../src/marks';
+import { coachingAt, groupStatus, groupsFor, marksFor, stepTo } from '../src/marks';
 import type { Coaching, StoredNote } from '../src/store';
 
 const P1 = 'I walked to the harbour before dawn. It was a very important moment for me.';
@@ -58,6 +58,18 @@ describe('groupsFor', () => {
     expect(g?.notes.map((n) => [n.note.quote, n.state])).toEqual([
       ['a very important moment', 'open'], ['before dawn', 'open'], ['I walked', 'open'], ['gone words', 'rewritten'],
     ]);
+  });
+});
+
+describe('groupStatus says what is true', () => {
+  const status = (c: Coaching, doc = DOC) => groupsFor([c], doc).map(groupStatus)[0];
+  test('open, rewritten, emptied by the writer, never had any, gone', () => {
+    expect(status(coaching(P1, [note('before dawn'), note('gone words')]))).toBe('1 note');
+    expect(status(coaching(P1, [note('gone words')]))).toBe('You rewrote the words of its note.');
+    expect(status(coaching(P1, [note('gone words'), note('lost words')]))).toBe('You rewrote the words of all 2 notes.');
+    expect(status({ ...coaching(P1, []), emptied: true })).toBe('No notes left.');
+    expect(status(coaching(P1, []))).toBe('Reads well. Nothing to note.');
+    expect(status(coaching(P1, []), 'Unrelated.')).toBe('This paragraph is no longer in the note.');
   });
 });
 
