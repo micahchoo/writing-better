@@ -617,3 +617,182 @@ test('50,000 words are refused with the limit, 5,000 are read, and a short note 
   expect(told[0]).toContain('needs at least 150');
   expect(told[2]).toMatch(/too long to read as one piece\. It has 50,000 words, and the most is about 1\d,\d00 words/);
 });
+
+// ---------------------------------------------------------------------------
+// The writer argues with a note
+
+const NOT_SO = { claim: 'c', quote: 'The harbour was quiet', writer: 'right', note: 'fails', reason: 'The men are there in the same line, so a reader sees them.' };
+/** A coached note, and a server that answers `says` after `hold`. */
+async function arguing(says: unknown = NOT_SO, hold: () => Promise<void> | void = () => {}, text = `%%ask Asha%%\n\n${B}\n\n${A}`) {
+  const at = await atServer(async () => models('m'));
+  at.pc.notes.set('N.md', text);
+  at.plugin.settings.model = 'm';
+  at.plugin.followed.basename = 'N';
+  await at.pc.coach('N.md', A, 'n1');
+  const sent: string[] = [];
+  answer = async (r) => {
+    if (!r.body) return models('m');
+    sent.push(r.body);
+    await hold();
+    return typeof says === 'number' ? { status: says, text: 'no' } : { status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(says) } }] }) };
+  };
+  const say = (words: string) => { at.plugin.setArgument('n1', { words, isOpen: true, says: '' }); };
+  const edit = async (paragraph: string) => { at.pc.notes.set('N.md', `${B}\n\n${paragraph}`); at.plugin.closed = null; await at.plugin.catchUp(at.plugin.followed); };
+  const [n] = store.notesFor(at.plugin.store as NoteStore, 'N.md');
+  await at.plugin.catchUp(at.plugin.followed);
+  return { ...at, sent, say, edit, n: n as StoredNote, state: () => at.plugin.argumentOn(store.notesFor(at.plugin.store as NoteStore, 'N.md')[0] ?? n) };
+}
+const objections = (pc: PC) => (pc.plugin.store as NoteStore).objections?.map((o) => [o.note, o.words, o.verdict]);
+
+test('one press sends one request with the words, the note and the text without its comments, and says so before', async () => {
+  const { pc, plugin, sent, say, state } = await arguing();
+  say('  The men are right there.  ');
+  expect(state().line).toBe('Sends your words, this note, its paragraph as it is now and the paragraph before it to m at 127.0.0.1:11434, in 1 request. Comments are left out.');
+  await plugin.argue('n1');
+  expect(sent).toHaveLength(1);
+  const { messages } = JSON.parse(sent[0] ?? '') as { messages: { content: string }[] };
+  const user = messages.at(-1)?.content ?? '';
+  for (const part of [A, B, 'The men are right there.', '"says":"d"']) expect(user).toContain(part);
+  expect(user).not.toContain('Asha');
+  expect(objections(pc)).toEqual([['n1', 'The men are right there.', 'withdrawn']]);
+  expect(state()).toMatchObject({ draft: '', isOpen: false, isRunning: false, changed: '', isDead: false });
+  await pc.open();
+  expect(objections(pc)).toEqual([['n1', 'The men are right there.', 'withdrawn']]);
+});
+
+test('nothing goes without words, with too many, or when the paragraph can be in a comment', async () => {
+  const { plugin, sent, say, state } = await arguing();
+  for (const [words, says] of [[' \n', /^Write what/], ['x'.repeat(1501), /1 character too long/]] as const) {
+    say(words);
+    await plugin.argue('n1');
+    expect(state().says).toMatch(says);
+    expect(state().draft).toBe(words);
+  }
+  const hidden = await arguing(NOT_SO, () => {}, `%% open\n\n${A}`);
+  hidden.say('No.');
+  expect(hidden.state().line).toMatch(/^This paragraph was not sent/);
+  await hidden.plugin.argue('n1');
+  expect([sent.length, hidden.sent.length]).toEqual([0, 0]);
+});
+
+for (const [name, says] of [['an error', 500], ['a refused key', 401], ['another shape', { quote: 'x' }], ['a quote that is not there', { ...NOT_SO, quote: 'The moon was green' }]] as const) {
+  test(`${name}: the note stays, the words stay, and one request went`, async () => {
+    const { pc, plugin, sent, say, state } = await arguing(says);
+    say('No.');
+    await plugin.argue('n1');
+    expect([objections(pc), sent.length, state().draft, state().isOpen]).toEqual([undefined, 1, 'No.', true]);
+    expect(state().says).toMatch(/Your words are still here\.$/);
+  });
+}
+
+test('Stop ends it at once, and the late answer is not used', async () => {
+  let free = () => {};
+  const { pc, plugin, sent, say, state } = await arguing(NOT_SO, () => new Promise((done) => { free = done; }));
+  say('No.');
+  const run = plugin.argue('n1');
+  // A second press at the same moment sends nothing.
+  await plugin.argue('n1');
+  for (let i = 0; i < 20 && !sent.length; i++) await rest();
+  expect(state().isRunning).toBe(true);
+  plugin.stop();
+  await run;
+  expect(state()).toMatchObject({ isRunning: false, draft: 'No.', says: expect.stringMatching(/^Stopped\. The answer will not be used/) as string });
+  free();
+  await rest();
+  expect([objections(pc), sent.length]).toEqual([undefined, 1]);
+});
+
+test('the paragraph changes while the model reads: the answer says that it is about the older words', async () => {
+  let free = () => {};
+  const { pc, plugin, sent, say, state } = await arguing({ ...NOT_SO, note: 'holds' }, () => new Promise((done) => { free = done; }));
+  say('No.');
+  const run = plugin.argue('n1');
+  for (let i = 0; i < 20 && !sent.length; i++) await rest();
+  pc.put('N.md', `${B}\n\n${A} Then it rained.`);
+  free();
+  await run;
+  plugin.closed = null;
+  await plugin.catchUp(plugin.followed);
+  expect(state()).toMatchObject({ changed: expect.stringMatching(/^The paragraph has changed since/) as string, objection: { verdict: 'stands' } });
+});
+
+const HARD = A.replace('The harbour was quiet', 'It was so quiet');
+
+test('the quoted words are edited while the field is open: the words stay, and the line says why nothing can go', async () => {
+  const { plugin, sent, say, state, edit } = await arguing({ ...NOT_SO, quote: 'the men' });
+  say('Not sent yet.');
+  await edit(HARD);
+  expect(state()).toMatchObject({ draft: 'Not sent yet.', isOpen: true, isDead: true, line: expect.stringMatching(/not in the text any more.*Your words stay here/) as string });
+  await plugin.argue('n1');
+  expect(sent).toEqual([]);
+  await edit(A);
+  expect(state()).toMatchObject({ draft: 'Not sent yet.', isDead: false });
+});
+
+test('the quoted words go while the model reads: the answer is kept, and says that it is about the older text', async () => {
+  let free = () => {};
+  const { plugin, sent, say, state, edit } = await arguing({ ...NOT_SO, note: 'holds' }, () => new Promise((done) => { free = done; }));
+  say('No.');
+  const run = plugin.argue('n1');
+  for (let i = 0; i < 20 && !sent.length; i++) await rest();
+  await edit(HARD);
+  free();
+  await run;
+  expect(state()).toMatchObject({ isDead: true, changed: expect.stringMatching(/not in the text any more/) as string, objection: { verdict: 'stands' } });
+  expect(plugin.runState.text).toMatch(/keeps the note\. The words of that note are not in the text any more\.$/);
+});
+
+test('coached again, the words that were typed are still shown; sent away by the writer, they go and come back with the note', async () => {
+  const { pc, plugin, say } = await arguing();
+  const left = () => plugin.leftWords().map((n: StoredNote) => n.id);
+  say('Not sent yet.');
+  await pc.coach('N.md', A, 'n2');
+  expect(left()).toEqual(['n1']);
+  await plugin.undo();
+  expect(left()).toEqual([]);
+  await plugin.dismiss('n1');
+  expect(left()).toEqual([]);
+  await plugin.undo();
+  expect(plugin.arguments.get('n1').words).toBe('Not sent yet.');
+});
+
+test('put back after "Say more": the words that were sent and the words typed since are both in the field', async () => {
+  const { plugin, say, state } = await arguing();
+  say('First.');
+  await plugin.argue('n1');
+  say('Second.');
+  await plugin.removeArgument('n1');
+  expect(state().draft).toBe('First.\n\nSecond.');
+});
+
+test('taken away, the words are in the field again and not in the file of the next start', async () => {
+  const { pc, plugin, say, state } = await arguing();
+  say('Asha would not say so.');
+  await plugin.argue('n1');
+  await plugin.removeArgument('n1');
+  expect(state()).toMatchObject({ objection: null, draft: 'Asha would not say so.' });
+  await pc.open();
+  expect([...pc.disk.values()].filter((f) => f.text.includes('Asha would not'))).toEqual([]);
+});
+
+test('no model is there: nothing goes, and it does not go by itself to a model that is chosen later', async () => {
+  const { plugin, sent, say, state } = await arguing();
+  answer = async (r) => { if (r.body) sent.push(r.body); return models('other'); };
+  say('No.');
+  await plugin.argue('n1');
+  expect(state()).toMatchObject({ draft: 'No.', says: expect.stringMatching(/^Not sent/) as string });
+  await plugin.useModel('other');
+  expect(sent).toEqual([]);
+});
+
+test('what one computer said comes to the other, and the later one counts on both', async () => {
+  const [a, b] = await two({ 'N.md': A });
+  await a.coach('N.md', A, 'n1');
+  await syncPlugin(a, b);
+  const put = async (pc: PC, words: string) => pc.plugin.update(store.putObjection(pc.plugin.store as NoteStore, { note: 'n1', words, at: Date.now(), by: 'm', about: 'x', verdict: 'stands', writer: 'wrong', quote: 'q', reason: 'r' }));
+  await put(a, 'first');
+  await put(b, 'second');
+  await syncPlugin(a, b);
+  await syncPlugin(b, a);
+  expect([objections(a), objections(b)]).toEqual([[['n1', 'second', 'stands']], [['n1', 'second', 'stands']]]);
+});

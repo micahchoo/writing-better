@@ -35,6 +35,17 @@ function occurrences(hay: string, needle: string): number {
   return n;
 }
 
+/** Why these words of the model hand the writer a text to use; null if they do not. What stands in `own` is no text of the model. */
+export function writesForWriter(move: string, own: string): string | null {
+  if (EXAMPLE.test(move)) return 'The move gives an example sentence. Name the edit; do not write the words for the writer.';
+  if (REPLACEMENT.test(move)) return 'The move gives replacement text. Name the edit; do not write the words for the writer.';
+  const known = squash(own);
+  for (const [, inside = ''] of move.matchAll(QUOTED)) {
+    if (words(inside) >= 4 && !known.includes(squash(inside))) return `The move writes a sentence for the writer: "${inside}". Point at their words instead.`;
+  }
+  return null;
+}
+
 export function gate(note: DraftNote, paragraph: string): Verdict {
   const quote = note.quote;
   if (!quote.trim()) return { ok: false, reason: 'The quote is empty. Copy the exact words from the paragraph.' };
@@ -43,14 +54,8 @@ export function gate(note: DraftNote, paragraph: string): Verdict {
   if (seen > 1) return { ok: false, reason: `The quote "${quote}" occurs ${seen} times. Quote enough words to point at one place.` };
 
   const move = note.move;
-  if (EXAMPLE.test(move)) return { ok: false, reason: 'The move gives an example sentence. Name the edit; do not write the words for the writer.' };
-  if (REPLACEMENT.test(move)) return { ok: false, reason: 'The move gives replacement text. Name the edit; do not write the words for the writer.' };
-  const own = squash(paragraph);
-  for (const [, inside = ''] of move.matchAll(QUOTED)) {
-    if (words(inside) >= 4 && !own.includes(squash(inside))) {
-      return { ok: false, reason: `The move writes a sentence for the writer: "${inside}". Point at their words instead.` };
-    }
-  }
+  const written = writesForWriter(move, paragraph);
+  if (written) return { ok: false, reason: written };
   if (ANECDOTE.test(move) && !FIRST_PERSON.test(paragraph)) {
     return { ok: false, reason: 'The move tells a story of your own. Speak about this paragraph only.' };
   }

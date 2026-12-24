@@ -32,7 +32,7 @@ export class KindOfNote {
   private lines = new Map<string, Line>();
   private places: Rewritten[] = [];
 
-  constructor(private readonly card: HTMLElement, foot: HTMLElement, private readonly name: string, private readonly host: KindHost) {
+  constructor(private readonly card: HTMLElement, private readonly foot: HTMLElement, private readonly name: string, private readonly host: KindHost) {
     this.slot = foot.createDiv({ cls: 'wb-kind' });
     this.slot.createSpan({ cls: 'wb-kind-name', text: name });
   }
@@ -69,7 +69,9 @@ export class KindOfNote {
       return;
     }
     if (!this.list) {
-      this.list = this.card.createDiv({ cls: 'wb-elsewhere' });
+      // Right under its button, and before what else is on the card.
+      this.list = createDiv({ cls: 'wb-elsewhere' });
+      this.foot.after(this.list);
       this.list.createDiv({ cls: 'wb-asides-hint', text: 'Each line is how a paragraph starts now, in which you rewrote or cut words that a note of this kind was about. The model chose the kind and can be wrong. Some kinds come up for every writer.' });
     }
     for (const [path, { el }] of this.lines) {

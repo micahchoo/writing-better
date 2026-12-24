@@ -22,6 +22,7 @@ import { paragraphs } from './paragraphs';
 import type { Paragraph } from './paragraphs';
 import { AsRead, codeOfWords } from './reworded';
 import { FORMULA, isEditOf, rowsOf, shareAny } from './same-text';
+import { isWithdrawn } from './store';
 import type { Coaching, NoteStore, Outcome, StoredNote } from './store';
 import { sentIn } from './without-comments';
 
@@ -139,12 +140,15 @@ const forgottenAt = ({ gone }: Pick<NoteStore, 'gone'>) => timeOf(gone[FORGOTTEN
 /** Is what was made then still to be shown? */
 export const isKept = (store: Pick<NoteStore, 'gone'>, made: number, now: number) => now - made < TRACE_MS && made > forgottenAt(store);
 
-/** The Outcomes whose Trace is past its time. */
+/** The note was about something that is not there, so its kind says nothing about these words. Another computer can have logged it before it knew. */
+const isOfWithdrawn = (store: NoteStore, o: Outcome) => o.note !== undefined && isWithdrawn(store, o.note);
+
+/** The Outcomes whose Trace is past its time, or of a note that was withdrawn. */
 export function pastTraces(store: NoteStore, now: number, lostFor: number): Set<Outcome> {
   const all = store.outcomes.filter((o) => o.trace);
   const made = (o: Outcome) => o.trace?.made ?? 0;
   const newest = all.length > TRACE_LIMIT ? new Set([...all].sort((a, b) => made(b) - made(a) || ((a.note ?? '') < (b.note ?? '') ? -1 : 1)).slice(0, TRACE_LIMIT)) : null;
-  return new Set(all.filter((o) => !isKept(store, made(o), now) || now - (o.trace?.lost ?? now) >= lostFor || (newest && !newest.has(o))));
+  return new Set(all.filter((o) => isOfWithdrawn(store, o) || !isKept(store, made(o), now) || now - (o.trace?.lost ?? now) >= lostFor || (newest && !newest.has(o))));
 }
 
 /** Something that says where words of one Family were rewritten: a note that still stands, or the Trace of one that went. */
@@ -155,29 +159,30 @@ export interface Evidence {
   find(look: Looked): Paragraph | null;
 }
 
-const known = new WeakMap<NoteStore['outcomes'], { byPath: NoteStore['byPath']; gone: NoteStore['gone']; families: Map<string, Evidence[]> }>();
+const known = new WeakMap<NoteStore['outcomes'], { byPath: NoteStore['byPath']; gone: NoteStore['gone']; objections: NoteStore['objections']; families: Map<string, Evidence[]> }>();
 
 /** What the store has on each Family, the newest first. Made once for a store: the panel asks at each key. */
 export function evidenceIn(store: NoteStore): Map<string, Evidence[]> {
   const was = known.get(store.outcomes);
-  if (was?.byPath === store.byPath && was.gone === store.gone) return was.families;
+  if (was?.byPath === store.byPath && was.gone === store.gone && was.objections === store.objections) return was.families;
   const families = new Map<string, Evidence[]>();
   const add = (family: string, e: Evidence) => {
     const list = families.get(family);
     if (list) list.push(e);
     else families.set(family, [e]);
   };
-  for (const { trace: t, family } of store.outcomes) {
-    if (t) add(family, { path: t.path, after: t.after, made: t.made, find: (look) => {
+  for (const o of store.outcomes) {
+    const { trace: t, family } = o;
+    if (t && !isOfWithdrawn(store, o)) add(family, { path: t.path, after: t.after, made: t.made, find: (look) => {
       const p = look.withCodes(t.rows);
       return p && !new AsRead(p.text).hasCode(t.quote, codeOf) ? p : null;
     } });
   }
   for (const [path, all] of Object.entries(store.byPath)) {
-    for (const c of all) if (c.isAlone) for (const n of c.notes) add(n.family, { path, after: c.after, made: n.at, find: (look) => rewrittenIn(look, c, n) });
+    for (const c of all) if (c.isAlone) for (const n of c.notes) if (!isWithdrawn(store, n.id)) add(n.family, { path, after: c.after, made: n.at, find: (look) => rewrittenIn(look, c, n) });
   }
   for (const list of families.values()) list.sort((a, b) => b.made - a.made);
-  known.set(store.outcomes, { byPath: store.byPath, gone: store.gone, families });
+  known.set(store.outcomes, { byPath: store.byPath, gone: store.gone, objections: store.objections, families });
   return families;
 }
 

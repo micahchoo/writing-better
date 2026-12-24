@@ -467,7 +467,10 @@ export class Saved {
     };
     const traced = new Set(store.outcomes.filter((o) => o.trace).map((o) => o.note));
     const hasOldTrace = (s: NoteStore) => s.outcomes.some((o) => o.trace && !traced.has(o.note));
-    if (store !== all || stores.some(hasOldWords) || stores.some(hasOldTrace)) isStale = true;
+    // Words against a note that the writer took away or replaced, or whose note is past its time.
+    const objections = new Set(store.objections?.map((o) => o.words));
+    const hasOldObjection = (s: NoteStore) => s.objections?.some((o) => !objections.has(o.words)) ?? false;
+    if (store !== all || stores.some(hasOldWords) || stores.some(hasOldTrace) || stores.some(hasOldObjection)) isStale = true;
     if (bytes > SPARE_BYTES && bytes > 2 * JSON.stringify(store).length + SPARE_BYTES) isStale = true;
     return { store, dated, files, unread, isStale };
   }

@@ -13,7 +13,7 @@ import { withBefore } from './before';
 import { Elsewhere, placeIn } from './elsewhere';
 import { cardFinder } from './finder';
 import { highlightExtension } from './highlight';
-import { anchor, wholeParagraph } from './locate';
+import { anchor, paragraphHolding, wholeParagraph } from './locate';
 import { hash, removalKey } from './merge';
 import { describeSkipped, openingOf, partsNow, pieceOf } from './piece';
 import type { Piece } from './piece';
@@ -23,6 +23,9 @@ import { Saved, newComputer } from './saved';
 import type { Trouble } from './saved';
 import { Changed, Stopped, chatJson, checkServer, explainError } from './llm';
 import type { Fetcher, LlmConfig } from './llm';
+import type { ArgumentState } from './argument';
+import { ANSWER_TOKENS, MOST_WORDS, OBJECTION_SCHEMA, aboutOf, answerOf, requestFor, rootOf } from './objection';
+import type { Asked, Verdict } from './objection';
 import { coachingAt, marksFor, stepTo } from './marks';
 import type { Whole } from './marks';
 import { oldDownload, oldDownloadText } from './old-download';
@@ -35,7 +38,7 @@ import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
 import { SentText } from './sent-text';
 import type { ToSend } from './sent-text';
-import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, forgetTraces, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, tracesFound, undoRemoval } from './store';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, forgetTraces, howItWent, isFresh, isWithdrawn, joinCopies, lastRemoval, lastUndone, leftBehind, notesFor, objectionTo, putCoaching, putObjection, putReading, redoReplacement, removeObjection, removePath, renameFolder, renamePath, restorePath, tracesFound, undoRemoval } from './store';
 import type { Rewritten } from './traces';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
@@ -46,6 +49,10 @@ import cuesJson from '../data/cues.json';
 import familiesJson from '../data/families.json';
 
 const CHANGED = 'the server address, the model or the API key was changed. Nothing more goes to the old one.';
+const NOT_SENT = 'Not sent: the server or the model is not ready. See the top of the panel.';
+const ANSWERED: Record<Verdict, string> = { stands: 'The model keeps the note.', withdrawn: 'The model took the note back.', open: 'The model did not decide on the note.' };
+const WORDS_GONE = 'The words of this note are not in the text any more, so nothing can be sent.';
+const NOTE_GONE = 'This note is not here any more, so nothing can be sent.';
 const NOT_READY = 'This note is still opening. Try again in a moment.';
 const NOT_WHOLE = 'The model could not show that it got all of the text, so nothing is shown. Some servers cut a long text without a word. Give the model a context of 4096 tokens or more (in Ollama: Settings, Context length), or choose a larger model.';
 const NO_READING = 'The model got all of the text, but for most parts it gave no usable line, or one line for many parts. So nothing is shown. Choose a larger model.';
@@ -107,12 +114,25 @@ function timeLeft(ms: number): string {
   return ms < 50_000 ? 'Less than a minute left.' : `About ${counted(Math.max(1, minutes), 'minute')} left.`;
 }
 
+/** What the writer typed against a note, and where that note was seen last. */
+interface Typed {
+  words: string;
+  isOpen: boolean;
+  says: string;
+  note?: StoredNote;
+  file?: TFile;
+  /** How the note went. Kept, for the store forgets old removals. */
+  went?: Removal['how'];
+}
+
 /** What `run` does while the server is there, and what it came to. */
 interface Job {
   file: TFile;
   total: number;
-  /** Does the same again on the text as it is then. For when a model had to be chosen first. */
-  again: () => Promise<void>;
+  /** Does the same again on the text as it is then. For when a model had to be chosen first. Null: the writer saw where the words go, and that is another place then. */
+  again: (() => Promise<void>) | null;
+  /** The note that the writer argues with. */
+  about?: string;
   work: (cfg: LlmConfig, signal: AbortSignal) => Promise<void>;
   /** `ending` is empty when nothing stopped it. */
   sum: (ending: string) => string;
@@ -153,6 +173,10 @@ export default class WritingBetterPlugin extends Plugin {
   /** The text that was last looked at as a piece. */
   private piece: { path: string; text: string; piece: Piece } | null = null;
   private recount = 0;
+  /** What the writer typed against notes and is not answered yet, by `rootOf`. In memory only: it is nobody's until it is sent. */
+  private arguments = new Map<string, Typed>();
+  /** What the open field says about what goes, and for which text. */
+  private offers = new Map<string, { text: string; line: string }>();
   /** The size of the download that 0.4.0 needed; 0 when there is none. */
   old: OldDownload | null = null;
   /** The note selected in the panel. */
@@ -212,6 +236,21 @@ export default class WritingBetterPlugin extends Plugin {
       openRewritten: (r, e) => void this.openRewritten(r, e),
       select: (id) => this.select(id),
       dismiss: (id) => void this.dismiss(id),
+      isOff: (id) => isWithdrawn(this.store, id),
+      argument: (n) => this.argumentOn(n),
+      typeWords: (root, words) => this.setArgument(root, { words, says: '' }),
+      leftWords: () => this.leftWords(),
+      dropWords: (root) => {
+        this.arguments.delete(root);
+        this.renderPanels();
+      },
+      openArgument: (root, isOpen) => {
+        this.offers.delete(root);
+        const last = objectionTo(this.store, root)?.words ?? '';
+        this.setArgument(root, { isOpen, says: '', ...(isOpen && !this.arguments.get(root)?.words ? { words: last } : {}) });
+      },
+      argue: (id) => void this.argue(id),
+      removeArgument: (id) => void this.removeArgument(id),
       removal: () => this.removal(),
       offersUndo: () => this.offersUndo(),
       undo: () => void this.undo(),
@@ -221,6 +260,7 @@ export default class WritingBetterPlugin extends Plugin {
     }));
     const marks = highlightExtension({
       coachingsOf: (path) => coachingsFor(this.store, path),
+      isOff: (id) => isWithdrawn(this.store, id),
       active: () => this.activeNote,
       pick: (path, id) => this.pick(path, id),
       cursor: (path, offset) => this.cursorMoved(path, offset),
@@ -697,7 +737,8 @@ export default class WritingBetterPlugin extends Plugin {
     const stopper = new AbortController();
     this.stopper = stopper;
     this.waiting = null;
-    this.setRun({ running: true, text: 'Checking the server…', done: 0, total: job.total });
+    const last = this.runState.text;
+    this.setRun({ running: true, text: 'Checking the server…', done: 0, total: job.total, about: job.about });
     let text = '';
     let cfg: LlmConfig | null = null;
     try {
@@ -709,8 +750,8 @@ export default class WritingBetterPlugin extends Plugin {
         await job.work(cfg, stopper.signal);
         text = job.sum('');
       } else {
-        this.waiting = { file: job.file, again: job.again };
-        text = 'This cannot start yet. See below.';
+        if (job.again) this.waiting = { file: job.file, again: job.again };
+        text = job.again ? 'This cannot start yet. See below.' : job.sum(NOT_SENT);
       }
     } catch (e) {
       if (e instanceof Changed || stopper.signal.reason instanceof Changed) text = job.sum(`Stopped: ${CHANGED}`);
@@ -718,13 +759,15 @@ export default class WritingBetterPlugin extends Plugin {
       else {
         const message = e instanceof NotWhole ? NOT_WHOLE : e instanceof NoReading ? NO_READING : explainError(e instanceof Error ? e.message : String(e), cfg ?? this.settings);
         text = job.sum(`Stopped: ${message}`);
-        new Notice(`Writing Better: ${message}`, NOTICE_MS);
+        // The card says it where the writer looks.
+        if (!this.panels().some((view) => view.saysInCard())) new Notice(`Writing Better: ${message}`, NOTICE_MS);
       }
     } finally {
+      if (this.panels().some((view) => view.saysInCard())) text = last;
       this.stopper = null;
       this.workingWith = null;
       // The writer can be in another note by now.
-      this.setRun({ running: false, text: this.followed && this.followed !== job.file ? `“${job.file.basename}”: ${text}` : text });
+      this.setRun({ running: false, about: undefined, text: text !== last && this.followed && this.followed !== job.file ? `“${job.file.basename}”: ${text}` : text });
     }
   }
 
@@ -899,6 +942,160 @@ export default class WritingBetterPlugin extends Plugin {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // The writer argues with a note
+
+  private setArgument(root: string, next: Partial<Typed>): void {
+    const file = this.followed;
+    const note = file && notesFor(this.store, file.path).find((n) => rootOf(n.id) === root);
+    const now: Typed = { ...(this.arguments.get(root) ?? { words: '', isOpen: false, says: '' }), ...next, ...(note ? { note, file } : {}) };
+    if (now.words || now.isOpen || now.says) this.arguments.set(root, now);
+    else this.arguments.delete(root);
+    this.renderPanels();
+  }
+
+  /** Words that the writer typed against notes of this file that are no longer there. If the writer sent the note away, they went with it, and an undo brings back both. */
+  private leftWords(): StoredNote[] {
+    if (!this.arguments.size) return [];
+    const there = new Set(Object.keys(this.store.byPath).flatMap((path) => notesFor(this.store, path).map((n) => rootOf(n.id))));
+    const left: StoredNote[] = [];
+    for (const [root, typed] of this.arguments) {
+      if (there.has(root)) {
+        delete typed.went;
+        continue;
+      }
+      if (!typed.note || typed.file !== this.followed) continue;
+      const wasShown = typed.went !== undefined;
+      typed.went ??= howItWent(this.store, root) ?? 'replaced';
+      if (typed.went === 'dismissed' || typed.went === 'cleared') continue;
+      // Emptied, the field stays while it is open: the writer can be about to type.
+      if (typed.words.trim() || (typed.isOpen && wasShown)) left.push(typed.note);
+    }
+    return left;
+  }
+
+  /** What goes to the model for this note, all but the writer's words, or why nothing does. */
+  private askedOf(n: StoredNote, text: string): { asked: Omit<Asked, 'objection'>; about: string } | string {
+    const at = anchor(n, text);
+    const now = at && paragraphs(text).find((p) => p.from <= at.from && at.to <= p.to);
+    if (!at || !now) return WORDS_GONE;
+    const sent = sentIn(text);
+    const { paragraph, before, unclear } = sent(now);
+    // The note's words can have a comment in them.
+    const quote = sent({ ...now, text: text.slice(at.from, at.to), ...at }).paragraph;
+    if (!paragraph || !quote) return notSent(unclear);
+    return { asked: { before, paragraph, quote, diagnosis: n.diagnosis, move: n.move }, about: aboutOf(now.text) };
+  }
+
+  private argumentOn(n: StoredNote): ArgumentState {
+    const root = rootOf(n.id);
+    const { words = '', isOpen = false, says = '' } = this.arguments.get(root) ?? {};
+    const isRunning = this.runState.running && this.runState.about === root;
+    const cur = this.current();
+    const isThere = cur?.coachings.some((c) => c.notes.some((x) => rootOf(x.id) === root)) ?? false;
+    const objection = isThere ? objectionTo(this.store, n.id) : null;
+    const text = cur?.text ?? null;
+    const at = text === null ? null : anchor(n, text);
+    const isDead = text !== null && (!at || !isThere);
+    const isForm = isOpen || isRunning;
+    const now = objection && at && text !== null ? paragraphHolding(text, at.from) : null;
+    const changed = !objection ? '' : isDead ? 'The words of this note are not in the text any more. This answer is about the text before that.'
+      : now !== null && aboutOf(now) !== objection.about ? 'The paragraph has changed since. This answer is about the words before that.' : '';
+    return { draft: words, isOpen, says, isRunning, objection, changed, isDead, line: !isForm ? '' : isDead && !isRunning ? `${isThere ? WORDS_GONE : NOTE_GONE} Your words stay here until Obsidian closes.` : this.offerOn(n, text) };
+  }
+
+  /** While the person types in the note, the last line stays, and is made anew at a pause. A press always looks again. */
+  private offerOn(n: StoredNote, text: string | null): string {
+    const root = rootOf(n.id);
+    const known = this.offers.get(root);
+    if (known && (text === null || known.text !== text)) {
+      window.clearTimeout(this.recount);
+      this.recount = window.setTimeout(() => {
+        this.piece = null;
+        this.offers.clear();
+        this.renderPanels();
+      }, RECOUNT_MS);
+    }
+    if (known || text === null) return known ? this.goesTo(known.line) : '';
+    const it = this.askedOf(n, text);
+    const line = typeof it === 'string' ? it : `Sends your words, this note, its paragraph as it is now${it.asked.before ? ' and the paragraph before it' : ''} to <where>, in 1 request. Comments are left out.`;
+    this.offers.set(root, { text, line });
+    return this.goesTo(line);
+  }
+
+  private readonly goesTo = (line: string) => line.replace('<where>', () => this.where());
+
+  /** One press, one request. The note changes only if a whole answer comes. */
+  private async argue(id: string): Promise<void> {
+    if (this.runState.running) return void new Notice(BUSY);
+    const file = this.followed;
+    const root = rootOf(id);
+    const words = this.arguments.get(root)?.words.trim() ?? '';
+    const say = (says: string) => this.setArgument(root, { says, isOpen: true });
+    if (!words) return say('Write what the note gets wrong first. Nothing was sent.');
+    if (words.length > MOST_WORDS) return say(`This is ${counted(words.length - MOST_WORDS, 'character')} too long. The most is ${MOST_WORDS.toLocaleString('en')}. Nothing was sent.`);
+    const seen = this.where();
+    const text = file && await this.textOf(file);
+    if (!file || text === null) return say(`${NOT_READY} Nothing was sent.`);
+    const n = notesFor(this.store, file.path).find((x) => rootOf(x.id) === root);
+    if (!n) return say('This note is no longer there. Nothing was sent.');
+    const it = this.askedOf(n, text);
+    if (typeof it === 'string') return say(it);
+    // While the text was fetched, the settings can have changed, or another press can have come first.
+    if (seen !== this.where()) return say(`Not sent: ${CHANGED}`);
+    // Two presses can both have waited for the text.
+    if (this.runState.running) return;
+    let verdict: Verdict | null = null;
+    const asked = { ...it.asked, objection: words };
+    let isSaid = false;
+    await this.run({
+      file,
+      total: 1,
+      about: root,
+      again: null,
+      work: async (cfg, signal) => {
+        this.setRun({ text: 'The model reads the text of a note again…' });
+        const answer = answerOf(await this.ports(cfg, signal).chat(requestFor(asked), OBJECTION_SCHEMA, ANSWER_TOKENS), asked);
+        verdict = answer.verdict;
+        // The words that were sent are kept with the answer. The note can be gone meanwhile: an undo brings both back.
+        await this.update(putObjection(this.store, { ...answer, note: root, words, at: Date.now(), by: cfg.model, about: it.about }));
+        this.arguments.delete(root);
+      },
+      sum: (ending) => {
+        const isGone = !this.isInPanel(file, root);
+        const late = !this.exists(file.path) ? ' The file was deleted meanwhile.' : isGone ? ' That note was removed meanwhile. The answer comes back with it.' : this.isRewritten(file, root) ? ' The words of that note are not in the text any more.' : '';
+        if (verdict) return `${ANSWERED[verdict]}${late}`;
+        const says = ending === 'Stopped' ? 'Stopped. The answer will not be used, but the server can work on it for a while. Your words are still here.' : `${ending} Your words are still here.`;
+        isSaid = true;
+        this.setArgument(root, { says, isOpen: true });
+        const where = isGone ? 'That note was removed meanwhile. Your words come back with it.' : 'Your words are still with the note.';
+        return ending === 'Stopped' ? `Stopped. ${where}` : `${ending} ${where}`;
+      },
+    });
+    // The server was not ready, or the stop came before anything went.
+    if (!verdict && !isSaid) say('Stopped. No text was sent. Your words are still here.');
+  }
+
+  private isInPanel(file: TFile, root: string): boolean {
+    return notesFor(this.store, file.path).some((n) => rootOf(n.id) === root);
+  }
+
+  private isRewritten(file: TFile, root: string): boolean {
+    const text = this.followed === file ? this.current()?.text ?? null : null;
+    const n = notesFor(this.store, file.path).find((x) => rootOf(x.id) === root);
+    return n !== undefined && text !== null && !anchor(n, text);
+  }
+
+  /** The words go back to the field, so that a slip of the finger costs nothing. What was typed after them stays too. */
+  private async removeArgument(id: string): Promise<void> {
+    const root = rootOf(id);
+    const was = objectionTo(this.store, id);
+    if (!was) return;
+    const typed = this.arguments.get(root)?.words ?? '';
+    this.setArgument(root, { words: typed.includes(was.words) ? typed : was.words.includes(typed.trim()) ? was.words : `${was.words}\n\n${typed}` });
+    await this.update(removeObjection(this.store, id));
+  }
+
   /** At once, also while the model writes. Its late answer is not used. */
   private stop(): void {
     this.stopper?.abort();
@@ -1066,7 +1263,7 @@ export default class WritingBetterPlugin extends Plugin {
     if (!at) return;
     const text = at.text;
     if (text === null) return void new Notice(NOT_READY);
-    const next = stepTo(marksFor(at.coachings, text, null).marks, editor.posToOffset(editor.getCursor('from')), dir);
+    const next = stepTo(marksFor(at.coachings, text, null, (id) => isWithdrawn(this.store, id)).marks, editor.posToOffset(editor.getCursor('from')), dir);
     if (!next) return void new Notice('No writing notes in this note.');
     const range = { from: editor.offsetToPos(next.from), to: editor.offsetToPos(next.to) };
     editor.setSelection(range.from, range.to);

@@ -8,7 +8,8 @@
 //
 // A note leaves the store in one of three ways, and each is logged as an
 // Outcome (CONTEXT.md): dismissed, or replaced or cleared, which is
-// `rewritten` if its Quote is gone and `left` if it is still there.
+// `rewritten` if its Quote is gone and `left` if it is still there. One that
+// was withdrawn after an Objection is `withdrawn`, whichever way it goes.
 //
 // What the writer removes is kept as a Removal, so it can be undone, and the
 // notes of a deleted file wait for the file to come back. Both are saved with
@@ -30,6 +31,8 @@ import type { CoachNote } from './coach';
 import type { Level } from './cards';
 import { anchor, currentParagraph, paragraphHolding, wholeParagraph, wordsOf } from './locate';
 import { REMOVAL_LIMIT, coachingKey, hash, isMarked, isStamp, nextStamp, timeOf } from './merge';
+import { isObjection, rootOf } from './objection';
+import type { Objection } from './objection';
 import type { Skipped } from './piece';
 import { FORGOTTEN, Looked, isKept, isTrace, pastTraces, traceOf } from './traces';
 import type { Evidence, Trace } from './traces';
@@ -102,7 +105,7 @@ export interface Outcome extends Stamped {
   family: string;
   level: Level;
   /** Until 0.8.0 a note whose words were rewritten is `dismissed` too, if the writer took it away by itself. */
-  outcome: 'rewritten' | 'left' | 'dismissed';
+  outcome: 'rewritten' | 'left' | 'dismissed' | 'withdrawn';
   /** Words in the paragraph now, less words when it was coached. */
   delta: number;
   /** Where the writer rewrote the words, if that is sure. Absent before 0.9.0. */
@@ -155,6 +158,8 @@ export interface NoteStore {
   gone: Record<string, string>;
   /** Oldest first. Another computer can still have notes for an old path. */
   moved: Move[];
+  /** What the writer said against notes, and what came of it: one for each note, the last. Absent when there is none, and before 0.10.0. */
+  objections?: Objection[];
 }
 
 /** The Outcome log keeps this many, newest last. */
@@ -241,6 +246,55 @@ export function isFresh(store: NoteStore, path: string, paragraph: string): bool
   return coachingsFor(store, path).some((c) => c.paragraph === paragraph && !c.carried);
 }
 
+const objectionsByNote = new WeakMap<Objection[], Map<string, Objection>>();
+
+/** What the writer said last against this note, and the answer. */
+export function objectionTo(store: Pick<NoteStore, 'objections'>, noteId: string): Objection | null {
+  if (!store.objections) return null;
+  let known = objectionsByNote.get(store.objections);
+  if (!known) objectionsByNote.set(store.objections, known = new Map(store.objections.map((o) => [o.note, o])));
+  return known.get(rootOf(noteId)) ?? null;
+}
+
+export const isWithdrawn = (store: Pick<NoteStore, 'objections'>, noteId: string): boolean => objectionTo(store, noteId)?.verdict === 'withdrawn';
+
+const lessObjection = (store: NoteStore, note: string): NoteStore => {
+  const { objections, ...rest } = store;
+  const others = objections?.filter((o) => o.note !== note) ?? [];
+  return others.length ? { ...rest, objections: others } : rest;
+};
+
+/** Keep what the writer said and what was answered, in place of what was there for this note. The note can have gone meanwhile: an undo brings both back. */
+export function putObjection(store: NoteStore, objection: Objection): NoteStore {
+  return { ...store, objections: [...(lessObjection(store, objection.note).objections ?? []), objection] };
+}
+
+/** The writer takes the exchange away. The note stands as it did before. */
+export const removeObjection = (store: NoteStore, noteId: string): NoteStore => (objectionTo(store, noteId) ? lessObjection(store, rootOf(noteId)) : store);
+
+/** Each note that stands, waits for its file, or can come back by an undo. */
+function* notesAnywhere(store: NoteStore): Generator<StoredNote> {
+  for (const all of Object.values(store.byPath)) for (const c of all) yield* c.notes;
+  for (const { coachings } of Object.values(store.deleted)) for (const c of coachings) yield* c.notes;
+  for (const r of store.removals) for (const c of r.coachings) yield* c.notes;
+}
+
+/**
+ * The store without the Objections to notes that nobody can see again. Nobody
+ * took them away, so they leave no trace. One whose note is not known here at
+ * all can be early: its note is in a file that comes later. It waits as long
+ * as a removed note does.
+ */
+function lessOrphans(store: NoteStore, now: number): NoteStore {
+  if (!store.objections) return store;
+  const known = new Set<string>();
+  for (const n of notesAnywhere(store)) known.add(rootOf(n.id));
+  const objections = store.objections.filter((o) => known.has(o.note) || (store.gone[`n:${o.note}`] === undefined && now - o.at < KEEP_MS));
+  if (objections.length === store.objections.length) return store;
+  const { objections: _old, ...rest } = store;
+  return objections.length ? { ...rest, objections } : rest;
+}
+
 export type NoteState = 'open' | 'rewritten' | 'gone';
 
 /** Open while the Quote can be found; rewritten when it went and its paragraph stayed; gone with the paragraph. */
@@ -249,10 +303,10 @@ export function noteState(note: Pick<StoredNote, 'quote' | 'paragraph'>, doc: st
   return currentParagraph(doc, note.paragraph) ? 'rewritten' : 'gone';
 }
 
-function outcomeOf(note: StoredNote, doc: string, at: number, dismissed: boolean): Outcome {
+function outcomeOf(note: StoredNote, doc: string, at: number, dismissed: boolean, withdrawn: boolean): Outcome {
   const now = currentParagraph(doc, note.paragraph);
   const delta = (now ? wordsOf(now.text).length : 0) - wordsOf(note.paragraph).length;
-  const outcome = !anchor(note, doc) ? 'rewritten' : dismissed ? 'dismissed' : 'left';
+  const outcome = withdrawn ? 'withdrawn' : !anchor(note, doc) ? 'rewritten' : dismissed ? 'dismissed' : 'left';
   return { note: note.id, at, source: note.source, family: note.family, level: note.level, outcome, delta };
 }
 
@@ -374,7 +428,7 @@ function remove(store: NoteStore, path: string, act: Pick<Removal, 'how' | 'made
   const look = new Looked(doc);
   const after = lastMove(store, path);
   const both = lost.flatMap((c) => c.notes.map((n) => {
-    const outcome = outcomeOf(n, doc, at, act.how === 'dismissed');
+    const outcome = outcomeOf(n, doc, at, act.how === 'dismissed', isWithdrawn(store, n.id));
     const trace = outcome.outcome === 'rewritten' && isKept(store, n.at, at) ? traceOf(path, after, look, c, n) : null;
     return { outcome, traced: trace ? { ...outcome, trace } : outcome };
   }));
@@ -514,6 +568,12 @@ export function lastRemoval(store: NoteStore, path: string): Removal | null {
   return act && (!kept || (act.v ?? '') > (kept.v ?? '')) ? act : kept;
 }
 
+/** How the note with this root went the last time; null if no removal has it. */
+export function howItWent(store: NoteStore, root: string): Removal['how'] | null {
+  const had = store.removals.filter((r) => r.coachings.some((c) => c.notes.some((n) => rootOf(n.id) === root)));
+  return had.reduce<Removal | null>((last, r) => (last && last.at > r.at ? last : r), null)?.how ?? null;
+}
+
 /** The newer Coachings that the last undo of a replacement took out, which `redoReplacement` brings back. */
 export const lastUndone = (store: NoteStore, path: string) => newest(store, path, true);
 
@@ -581,6 +641,7 @@ export function describeRemoval(r: Removal): string {
   const [first, ...rest] = [...r.coachings.flatMap((c) => c.notes), ...(r.asides ?? [])];
   if (r.how === 'replaced') return first ? `The new coaching replaced ${counted(rest.length + 1, 'older')}` : `The new coaching replaced ${describeDone(r.coachings, 0)}`;
   if (!first) return `Cleared ${describeDone(r.coachings, 0)}`;
+  if (r.how === 'dismissed' && r.logged[0]?.outcome === 'withdrawn') return `Removed the withdrawn note “${shorten(first.quote)}”`;
   if (r.how === 'dismissed') return `Dismissed “${shorten(first.quote)}”`;
   return `Cleared ${describeDone(r.coachings, r.asides?.length ?? 0)}: “${shorten(first.quote)}”${rest.length ? ` and ${rest.length} more` : ''}`;
 }
@@ -957,6 +1018,7 @@ export function tidy(store: NoteStore, now = Date.now()): NoteStore {
   }) };
   // The oldest make room, as in `keepRemoval`: two computers can have 50 each.
   if (next.removals.length > REMOVAL_LIMIT) next = { ...next, removals: next.removals.slice(-REMOVAL_LIMIT) };
+  next = lessOrphans(next, now);
   const gone = Object.entries(store.gone);
   if (gone.length > GONE_LIMIT) {
     const kept = [gone.filter(([key]) => key === FORGOTTEN), gone.filter(([key]) => isMarked(key)), gone.filter(([key]) => !isMarked(key) && key !== FORGOTTEN)].flatMap((all) => (all.length > GONE_LIMIT ? newestOf(all, GONE_LIMIT, ([, v]) => v) : all));
@@ -1022,6 +1084,8 @@ export function readStore(raw: unknown): Loaded {
   store.outcomes = list(from.outcomes).filter((o): o is Outcome => sound(o, isObject(o) && typeof o.at === 'number') !== null)
     .map(({ trace, ...o }) => (isTrace(trace) ? { ...o, trace } : o));
   for (const [key, v] of Object.entries(object(from.gone))) if (sound(v, isStamp(v)) !== null) store.gone[key] = v as string;
+  const objections = list(from.objections).filter((o): o is Objection => sound(o, isObjection(o)) !== null);
+  if (objections.length) store.objections = objections;
   store.moved = list(from.moved).filter((m): m is Move => sound(m, isObject(m) && typeof m.from === 'string' && typeof m.to === 'string' && isStamp(m.v)) !== null);
   return { store, damaged, unstamped };
 }

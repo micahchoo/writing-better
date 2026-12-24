@@ -24,13 +24,15 @@ export interface Badge {
   count: number;
 }
 
-export function marksFor(coachings: Coaching[], doc: string, active: string | null): { marks: Mark[]; badges: Badge[] } {
+/** `isOff` names the notes that were withdrawn: they get no mark and do not count. */
+export function marksFor(coachings: Coaching[], doc: string, active: string | null, isOff: (id: string) => boolean = () => false): { marks: Mark[]; badges: Badge[] } {
   const marks: Mark[] = [];
   const badges: Badge[] = [];
   for (const c of coachings) {
     if (c.piece) continue;
     let count = 0;
     for (const n of c.notes) {
+      if (isOff(n.id)) continue;
       const at = anchor(n, doc);
       if (!at) continue;
       count++;
@@ -61,9 +63,10 @@ export function stepTo<T extends { from: number }>(marks: T[], cursor: number, d
 
 /** What a group's line says about its notes. */
 export function groupStatus(g: Group): string {
-  const open = g.notes.filter((n) => n.state === 'open').length;
+  const open = g.notes.filter((n) => n.state === 'open' && !n.isOff).length;
   if (g.from === null) return 'This paragraph is no longer in the note.';
   if (open) return `${open} ${open === 1 ? 'note' : 'notes'}${g.isChanged ? '. Read before the text changed.' : ''}`;
+  if (g.notes.some((n) => n.isOff)) return `No open notes${g.isChanged ? '. Read before the text changed.' : '.'}`;
   if (g.notes.length) return g.notes.length === 1 ? 'You rewrote the words of its note.' : `You rewrote the words of all ${g.notes.length} notes.`;
   if (g.isChanged) return 'Read before the text changed.';
   const { emptied, asides, unshown } = g.coaching;
@@ -82,7 +85,8 @@ export interface Group {
   from: number | null;
   /** Its paragraph does not read as it did when it was coached. */
   isChanged: boolean;
-  notes: { note: StoredNote; state: NoteState }[];
+  /** `isOff`: the note was withdrawn. It keeps its place, for the writer is reading there. */
+  notes: { note: StoredNote; state: NoteState; isOff?: true }[];
   /** What else the reader noticed, in the same order. */
   asides: { note: StoredNote; state: NoteState }[];
 }
@@ -92,13 +96,13 @@ export interface Group {
  * last. Inside one, open notes by Level (an idea note before a line note:
  * a line edit assumes the idea is settled), then done notes.
  */
-export function groupsFor(coachings: Coaching[], doc: string): Group[] {
+export function groupsFor(coachings: Coaching[], doc: string, isOff: (id: string) => boolean = () => false): Group[] {
   const groups = coachings.filter((c) => !c.piece).map((coaching) => {
     const inOrder = (all: StoredNote[]) => all.map((note) => ({ note, state: noteState(note, doc), at: anchor(note, doc)?.from ?? Infinity }))
       .sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at)
       .map(({ note, state }) => ({ note, state }));
     const now = wholeParagraph(doc, coaching.paragraph);
-    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes), asides: inOrder(asideNotes(coaching)) };
+    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes).map((n) => (isOff(n.note.id) ? { ...n, isOff: true as const } : n)), asides: inOrder(asideNotes(coaching)) };
   });
   return groups.sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
 }

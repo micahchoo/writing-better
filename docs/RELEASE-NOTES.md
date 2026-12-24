@@ -1,23 +1,19 @@
-See where you rewrote the same kind of problem before.
+Say why a note is wrong, and the model reads the text again.
 
-- **The kind at the bottom of an open note leads to your own edits in other files.** It is underlined, with **See your rewrites** beside it, if you rewrote words for a note of the same kind in at least two other files. Choose it to see how each paragraph starts now, and choose one to go there.
-- **It shows places, not counts.** A kind that comes back is no proof of a habit: in our test, among twenty paragraphs that do not belong together, three had a kind in common in 85 of 100 draws.
-- **Nothing is sent for it.** The plugin reads the files on your computer.
-- **Your words are not copied.** The plugin keeps the name of the file and codes made from the paragraph, the newest 500, each for one year at most. **Forget all** in the settings removes them.
-- **Fixed: in Reading view, choosing a quote or a part could leave you where you were.** Now the view goes there.
-- **What you opened stays open.** “How to tell it worked” no longer closes when the panel is drawn again.
-- **Fixed: Undo could put back the wrong things that the reader noticed.** This could occur if you split a paragraph, coached both halves again, and then pressed Undo.
+- **I disagree, on each open note.** Write what the note gets wrong. The model goes back to the text and keeps the note or takes it back, with its reason and the words that it points at. If it doubts the note but does not find that you are right, it says that too.
+- **A note that is taken back stays in its place, struck through.** Its words are no longer marked in the text, and it does not count as an open note. **Put the note back** opens it again.
+- **It does not give in to a plain “no”.** The model answers if you are right about the text and if the note holds. The plugin takes a note back only if you are right and the note does not hold.
+- **You see what goes before you press Send.** It is one request: your words, the note, its paragraph and the paragraph before it, without comments, to the server in your settings.
+- **Stop or a failure costs you nothing.** The note stays as it was, and your words stay in the panel until you close Obsidian. An edit of the text or a new coaching does not take them away.
 
 What to know:
 
-- The model chooses the kind of a note, and it can be wrong.
-- “Rewrote” means that you changed or cut words that the note was about, and the paragraph is still there. Bold, a link, a comma or a corrected letter do not count. The plugin does not know if the paragraph is better.
-- A note that you dismissed while its words were there does not count. A copy of a file counts as the same file.
-- In doubt the kind is not underlined, for example if you changed most of the paragraph, or split it.
-- It starts almost empty. Notes that you made with version 0.7.0 or later and that are still in the panel count. Notes that you cleared with an earlier version do not, because no version kept where they were.
-- If you delete a file in Obsidian, its name and codes go after 30 days, when Obsidian starts.
+- The model can be wrong here too. We measured with a small Claude model, not with a model that runs on your computer, so yours can do worse. We wrote the objections, and most of the wrong notes were made wrong on purpose. It took back 26 of 27 wrong notes when the objection was right, and none of 46 good notes when it was not. For 28 objections that are true but do not show that the note is wrong, such as “I like short sentences”, it took back 1 good note. In 2 answers it said or implied that the writer was wrong about what the writer had said.
+- After a stop, your server can work on the request for a while. Obsidian cannot recall it.
+- The plugin keeps your words with the answer, in its folder in your vault: the last exchange for each note, as long as the note stays and up to 30 days after you remove it.
+- If you coach the paragraph again, the new notes do not know what you said.
 
-Your writing notes and settings load as before. Version 0.8.0 can still open them. It does not show where you rewrote.
+Your writing notes and settings load as before. Version 0.9.0 can still open them. It shows a note that was taken back as an open note. If you go back to 0.9.0, your words and the answers can be lost.
 
 Tested in Obsidian 1.16 on Linux, with a stand-in for the language model. Not tested on Windows and macOS.
 

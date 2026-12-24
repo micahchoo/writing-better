@@ -11,6 +11,7 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Names one edit.** A note says what the words do to a reader, then names one edit to try first. The edit comes from a bank of 170 craft cards.
 - **Shows both lines after an edit.** Coach a paragraph again after you changed it, and the panel shows what a reader took from it before the edit, below what a reader takes now.
 - **Shows what each part tells a reader, if you ask.** One short line for each part of the whole note, so that you can compare it with what you meant.
+- **Lets you say why a note is wrong.** The model reads the text again, and keeps the note or takes it back. You see its reason and the words that it points at.
 - **Leads you back to your own edits.** If you rewrote words for the same kind of note in at least two other files, a line on the note leads there.
 - **Says how much it left out.** If the reader noticed more than the notes tell you, one line below them says how many things. Choose the line to see them. Nothing is sent for that.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
@@ -24,7 +25,7 @@ You need a language model server. If you have none, install [Ollama](https://oll
 1. Put your cursor in a paragraph.
 2. Run **Coach this paragraph** from the command palette, the editor menu, or the Writing notes panel.
 3. Read the notes in the panel. Click a quote to go to its words.
-4. Rewrite the words, or dismiss the note.
+4. Rewrite the words, dismiss the note, or say why it is wrong.
 
 To coach a whole note, run **Coach this note**. It skips any paragraph it has already coached and not changed since, so you can run it again after you edit. **Stop** ends a run at once. A paragraph that is hidden is not coached. At the end, the panel says how many were left out and why.
 
@@ -90,6 +91,42 @@ To remove an older line, point at the paragraph's group and choose the **×** be
 
 This works for paragraphs. When you read the whole piece again, the new lines replace the older ones, as before.
 
+## Say why a note is wrong
+
+The coach is a language model, and it is sometimes wrong. If you think that a note is wrong, you can say why.
+
+1. On an open note, choose **I disagree**.
+2. Write what the note gets wrong, for example: "She does answer him: she brings two cups."
+3. Read the line above **Send**. It says what is sent and to where.
+4. Choose **Send**, or press Ctrl+Enter (Cmd+Enter on a Mac).
+
+One press sends one request: your words, the note, its paragraph as it is now, and the paragraph before it, without their comments. Then the note shows one of three answers:
+
+- **The model keeps the note.** You see the words of the text that it points at, and its reason.
+- **The model took the note back.** You see the same. The note stays in its place in the panel, struck through. Its words are no longer marked in the text, and it does not count as an open note. **Put the note back** makes it an open note again.
+- **Not decided.** The model doubts the note, but it did not find that you are right.
+
+The plugin does not ask the model who wins. It asks if what you say about the text is right, and if the note holds, and it takes the note back only if you are right and the note does not hold. So a plain "no" does not remove a note. To remove one without a reason, dismiss it.
+
+**The model can be wrong here too.** This is how we measured it, in English only:
+
+- The answers came from a small Claude model, not from a model that runs on your computer. Your model can do worse.
+- We wrote the objections. Most of the wrong notes were made wrong on purpose, so they can be easier to see through than a real mistake of your model.
+- The model took back 26 of 27 wrong notes when the objection was right. It took back none of 46 good notes when the objection was wrong, empty, rude, off the subject, or an order to the model.
+- Then we sent 28 objections that are true but do not show that the note is wrong, such as "I like short sentences" or "My editor wanted it so". It took back 1 of these 28 good notes. In 2 of its 28 answers it said or implied that the writer was wrong about what the writer had said. A second Claude model judged that.
+
+The plugin shows the reason so that you can check it, and you decide.
+
+**If no answer comes.** If you press **Stop**, or if the server fails or gives an answer that cannot be used, the note stays as it was and your words stay in the field. Obsidian cannot recall a request, so after a stop your server can work on it for a while.
+
+**Where your words are.** What you type against a note stays in the panel until you send it, delete it, remove the note, close Obsidian or turn off the plugin. If you close the field, the words stand below the note. If you change the words that the note is about, the note reads as **Rewritten** and nothing can be sent for it, but your words stay on its card. If you coach the paragraph again, a new note can take the place of the old one. Then your words stand above the new notes, until you remove them with **×**. If you dismiss a note, your words go with it, and **Undo** brings back both.
+
+**If the paragraph changed** after you sent your words, the answer says that it is about the text before that.
+
+**Say more** sends a new request in place of the last one. The model does not know what was said before, so leave in the field what still counts. If you coach the paragraph again, the new notes do not know about your answer either, and the model can say the same again.
+
+You cannot answer the other things that the reader noticed, or the lines on what each part tells a reader. You can dismiss them.
+
 ## Where you rewrote this kind before
 
 A note says that some words name a feeling and show nothing. You had such a note last month, in another file, and you found a way out. This leads you back to it.
@@ -102,6 +139,7 @@ The model chooses the kind, and the model can be wrong.
 - **It is not a finding about you.** We took a language model's recorded answers on 120 separate test paragraphs, and drew some at random. Among five paragraphs, two had a kind in common in 36 of 100 draws, and three in 3 of 100. Among twenty, three had one in common in 85 of 100. Some kinds come up for everyone, so the plugin shows no counts.
 - **“Rewrote” means that you changed or cut words that the note was about, and the paragraph is still there.** The plugin does not know why you changed them, or if the paragraph is better now.
 - **Small repairs do not count.** Bold, a link, a comma, a capital, another kind of quotation mark or a wrong letter that you corrected are not a rewrite here. The same is true if Obsidian changes a link because you renamed its file. The panel is less strict: there, such a note does read as **Rewritten**.
+- **A note that the model took back does not count.**
 - **A note that you dismissed while its words were there does not count.** If you put the old words back, the place goes from the list too.
 
 It needs at least two other files, so with the open note there are three. It shows five at most, the newest. Each file counts once, also if you coached it many times. A copy counts as the same file: two files are taken for copies if eight words in a row of that paragraph are in both, or a fifth of the shorter text.
@@ -217,6 +255,12 @@ Give the sync tool time to finish before you continue on another computer. If tw
 
 Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
 
+### If one computer still has 0.9.0
+
+Version 0.9.0 opens the same data. It does not know what you said against a note, so there a note that was taken back is an open note. When 0.9.0 saves, it leaves your words and the answer out of `data.json`. The computer on which you wrote them puts them back. If you dismiss such a note in 0.9.0, it is gone on the other computers too.
+
+If you go back to 0.9.0 on the computer on which you wrote them, your words and the answers can be lost.
+
 ### If one computer still has 0.8.0
 
 Version 0.8.0 opens the same data and does not show where you rewrote. It hands on what this version kept. For a note that you clear or replace in 0.8.0, nobody knows later where it was. If you press **Forget all** here, the files that 0.8.0 wrote on its computer can keep the codes for longer. This version does not show them.
@@ -262,6 +306,7 @@ To start again with no notes, turn the plugin off, then delete `data.json` and t
 | Enter / Delete in the panel | Go to the words / dismiss the note. |
 | Ctrl+Z (Cmd+Z on a Mac) in the panel | Bring back what you last dismissed, cleared or replaced in this note. |
 | Coach again (↻ on a group) | Coaches that one paragraph afresh. If you changed it, the older line stays below the new one. |
+| Ctrl+Enter (Cmd+Enter on a Mac) / Esc in the field of **I disagree** | Send your words / close the field. The words stay. |
 
 You can give hotkeys to **Go to the next writing note** and **Go to the previous writing note**.
 
@@ -298,12 +343,14 @@ If a sync tool copies the plugin's folder to other computers, install 0.5.0 on t
 
 - When you coach, the paragraph, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. Comments in them (`%%…%%` and `<!-- … -->`) are taken out first. Code, quotes and the rest of the paragraph are sent as they are. If the paragraph is in a comment, or if it is not clear where a comment before it ends, it is not coached, and the plugin says why. Version 0.5.0 and earlier sent comments too.
 - When you press **Read the whole piece**, the text of the whole note and its title go to that same server, and to nothing else. What is not sent is listed under **What is not read** above, and **Show the text that goes** shows you all of it before. The plugin never does this by itself. With a local server and a local model, your text does not leave your computer.
+- When you choose **Send** under **I disagree**, your words, the note, its paragraph and the paragraph before it go to that same server, and to nothing else. Comments in the two paragraphs are taken out first.
 - The plugin downloads nothing. It asks your server for its list of models, and connects to no other address.
 - The plugin sends text only to the model that is named in the settings, also when the server has only one other model.
 - Ollama can offer cloud models. These do not run on your computer: Ollama sends your text on. The plugin knows a cloud model only by its name, and marks each name with "cloud" in it. If you copied a cloud model to a name without that word, the plugin cannot tell.
 - The writing notes, with the paragraph each one is about, and the lines on what each part tells a reader, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
 - What else the reader noticed is kept with the reading: the reader's sentence and your words that it is about, eight at most for each paragraph.
 - For a note that went after you rewrote its words, the plugin keeps the name of the file and codes made from the paragraph: see **Where you rewrote this kind before**. Someone who has your text can compute the same codes and so see that it was the same text. Nobody can read your text from them, but a very short quote could be guessed.
+- What you said against a note is kept in the plugin's folder with the answer, the name of the model and a code of the paragraph: the last exchange for each note. It stays as long as the note, and up to 30 days after you removed the note, so that **Undo** can bring both back. **Remove this answer** and **Put the note back** take it away. Your words then stay in the panel until you close Obsidian. They go from `data.json` at once, and from the other files that a computer wrote when Obsidian next starts on that computer.
 - With each paragraph that you coach, the plugin keeps the name of the model, and if another paragraph in the note was like it. If you coached it again after an edit, it also keeps the line from before the edit with its date and its model: at most three such lines, for as long as the new reading stays. It does not keep your older words with them.
 - Your older words themselves are kept as before: in the readings that you replaced or removed, for up to 30 days, so that you can bring them back. The older reader's line is kept there too. This is also true when you put words in a comment. **×** beside **Before the edit** does not remove those readings.
 - What you remove can stay longer in the `notes-….jsonl` files, until the plugin writes them anew. It does that when Obsidian starts and there are eight of them, or when they hold something that is past its 30 days. **Forget all** does it too. To remove all of it at once, see the end of **If a file is damaged**.

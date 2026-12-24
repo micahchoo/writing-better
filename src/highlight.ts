@@ -19,6 +19,8 @@ import type { Coaching } from './store';
 
 export interface HighlightHost {
   coachingsOf(path: string): Coaching[];
+  /** The note was withdrawn, so its words are not marked. */
+  isOff(id: string): boolean;
   /** The note selected in the panel, if any. */
   active(): string | null;
   /** A click on a marked Quote. */
@@ -49,7 +51,7 @@ export function highlightExtension(host: HighlightHost): { extension: Extension;
         return;
       }
       const doc = this.view.state.doc;
-      const { marks, badges } = marksFor(coachings, doc.toString(), host.active());
+      const { marks, badges } = marksFor(coachings, doc.toString(), host.active(), (id) => host.isOff(id));
       this.marks = marks;
       const ranges: Range<Decoration>[] = marks.map((m) => Decoration.mark({
         class: `wb-quote is-${m.level}${m.active ? ' is-active' : ''}`,

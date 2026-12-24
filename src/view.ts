@@ -11,12 +11,16 @@
 
 import { ItemView, Menu, Scope, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
+import { Argument } from './argument';
+import type { ArgumentState } from './argument';
 import type { Level } from './cards';
 import { KindOfNote } from './kind-of-note';
 import { modelNote } from './llm';
+import { wholeParagraph } from './locate';
 import { groupStatus, groupsFor, wholesFor } from './marks';
 import type { Group, Whole } from './marks';
 import { coachingKey } from './merge';
+import { rootOf } from './objection';
 import { changeIn } from './outline';
 import { describeSkipped, partsNow } from './piece';
 import { asideNotes, describeDone, describeRemoval, describeReturn, donePart } from './store';
@@ -31,6 +35,8 @@ export interface RunState {
   text: string;
   done: number;
   total: number;
+  /** The note that the writer argues with (`rootOf`). While its field is on the screen, the card says how it goes. */
+  about?: string;
 }
 
 /** What the button for the whole piece would do. */
@@ -88,6 +94,17 @@ export interface PanelHost {
   openRewritten(r: Rewritten, event: MouseEvent): void;
   select(id: string | null): void;
   dismiss(id: string): void;
+  /** The note was withdrawn after the writer said why it is wrong. */
+  isOff(id: string): boolean;
+  argument(note: StoredNote): ArgumentState;
+  /** Notes that are not here any more, against which the writer typed words that are not sent. */
+  leftWords(): StoredNote[];
+  dropWords(root: string): void;
+  /** By `rootOf`, so that the words outlive a redraw, the panel and a move of the file. */
+  typeWords(root: string, words: string): void;
+  openArgument(root: string, isOpen: boolean): void;
+  argue(id: string): void;
+  removeArgument(id: string): void;
   /** The newest thing the writer removed from this note, which `undo` brings back. */
   removal(): Removal | null;
   /** True while that removal is recent enough to offer its undo in the open. */
@@ -104,6 +121,7 @@ interface Drawn {
   key: string;
   el: HTMLElement;
   kinds: [family: string, kind: KindOfNote][];
+  boxes: Argument[];
 }
 
 /** What can have the focus in a card or a group, and has it again when that is drawn anew. */
@@ -118,6 +136,11 @@ export class NotesView extends ItemView {
     this.scope = new Scope(this.app.scope);
     this.scope.register(['Mod'], 'Enter', (e) => {
       const at = this.listEl?.ownerDocument.activeElement;
+      const box = [...this.boxes.values()].find(({ box: b }) => b.isField(at ?? null))?.box;
+      if (box) {
+        if (!e.repeat) box.pressSend();
+        return false;
+      }
       if (!at?.hasClass('wb-elsewhere-place')) return;
       at.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: e.ctrlKey, metaKey: e.metaKey }));
       return false;
@@ -166,6 +189,8 @@ export class NotesView extends ItemView {
   private askedElsewhere = new Set<string>();
   /** Notes of which "How to tell it worked" is open. */
   private openChecks = new Set<string>();
+  /** Where the writer argues with a note, by `rootOf`. Made once and moved to each new card, so that no redraw takes the words, the cursor or the focus. */
+  private boxes = new Map<string, { box: Argument; note: StoredNote }>();
 
   override async onOpen(): Promise<void> {
     const root = this.contentEl;
@@ -214,6 +239,8 @@ export class NotesView extends ItemView {
     this.olderEl = root.createDiv({ cls: 'wb-older is-hidden' });
     root.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || !this.host.removal()) return;
+      // There it takes back the typing.
+      if ((e.target as Node).instanceOf(HTMLTextAreaElement)) return;
       e.preventDefault();
       this.host.undo();
     });
@@ -227,12 +254,13 @@ export class NotesView extends ItemView {
   render(): void {
     const cur = this.host.current();
     this.nameEl?.setText(cur?.basename ?? '');
-    this.renderRun();
-    this.renderUndo();
     this.renderSetup();
     const offer = this.host.pieceOffer();
     this.renderPiece(offer, cur?.coachings.some((c) => c.piece) ?? false);
     this.renderList(cur, offer?.mark ?? '');
+    // After the cards: which of them is on the screen decides where the run is told.
+    this.renderRun();
+    this.renderUndo();
     this.markActive(this.host.active());
     this.markHere(this.here);
   }
@@ -272,7 +300,7 @@ export class NotesView extends ItemView {
   /** What was just removed, and the way back, where the writer is looking. */
   private renderUndo(): void {
     // During a run the progress has this place; the result of the run stays in view above the offer.
-    const last = this.host.offersUndo() && !this.host.run().running ? this.host.removal() : null;
+    const last = this.host.offersUndo() && (!this.host.run().running || this.saysInCard()) ? this.host.removal() : null;
     if (!last && this.undoEl?.contains(this.undoEl.ownerDocument.activeElement)) this.contentEl.focus({ preventScroll: true });
     this.undoEl?.toggleClass('is-hidden', !last);
     const text = last ? describeRemoval(last) : '';
@@ -282,6 +310,8 @@ export class NotesView extends ItemView {
   private renderRun(): void {
     const run = this.host.run();
     if (!this.progressEl || !this.statusEl) return;
+    // Nothing moves up here while the writer looks at the card.
+    if (this.saysInCard()) return;
     this.progressEl.toggleClass('is-hidden', !run.running);
     this.statusEl.toggleClass('is-hidden', run.running || !run.text);
     if (run.running) {
@@ -290,6 +320,12 @@ export class NotesView extends ItemView {
     } else if (this.statusEl.getText() !== run.text) {
       this.statusEl.setText(run.text);
     }
+  }
+
+  /** The card on the screen tells how the argument goes. */
+  saysInCard(): boolean {
+    const { running, about } = this.host.run();
+    return running && about !== undefined && (this.boxes.get(about)?.box.isInUse ?? false);
   }
 
   private renderSetup(): void {
@@ -352,11 +388,12 @@ export class NotesView extends ItemView {
       }
       return;
     }
-    const groups = cur && cur.text !== null ? groupsFor(cur.coachings, cur.text) : [];
+    const groups = cur && cur.text !== null ? groupsFor(cur.coachings, cur.text, (id) => this.host.isOff(id)) : [];
     const wholes = cur && cur.text !== null ? wholesFor(cur.coachings) : [];
+    const left = cur && cur.text !== null ? this.host.leftWords() : [];
     this.hintEl?.toggleClass('is-hidden', !groups.some((g) => g.coaching.was?.length));
     this.renderOlder(groups.filter((g) => !g.coaching.asides && !g.coaching.carried && g.from !== null).length);
-    if (!groups.length && !wholes.length) {
+    if (!groups.length && !wholes.length && !left.length) {
       if (path === this.drawnPath && root.firstElementChild?.hasClass('wb-empty')) return;
       const refocus = this.keepFocus(root);
       this.emptyList(root, path);
@@ -374,16 +411,23 @@ export class NotesView extends ItemView {
     const refocus = this.keepFocus(root);
     const stale = new Map(this.drawn);
     this.drawn.clear();
-    const items: { coaching: Coaching | Whole; key: string; draw: () => Omit<Drawn, 'key'> }[] = [
+    const items: { id: string; key: string; draw: () => Omit<Drawn, 'key'> }[] = [
       ...wholes.map((w) => {
         const isChanged = w.piece.mark !== mark;
         const isHere = partsNow(w.piece.parts, cur?.text ?? '').map((at) => at !== null);
-        return { coaching: w, key: JSON.stringify([isChanged, isHere]), draw: () => ({ el: this.drawWhole(w, isChanged, isHere), kinds: [] }) };
+        return { id: coachingKey(w), key: JSON.stringify([isChanged, isHere]), draw: () => ({ el: this.drawWhole(w, isChanged, isHere), kinds: [], boxes: [] }) };
       }),
-      ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.coaching.unshown, [g.notes, g.asides].map((all) => all.map((n) => [n.note.id, n.state]))]), draw: () => this.drawGroup(g) })),
+      ...groups.map((g) => ({ id: coachingKey(g.coaching), key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.coaching.unshown, g.notes.map((n) => [n.note.id, n.state, n.isOff]), g.asides.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
     ];
-    const els = items.map(({ coaching, key, draw }) => {
-      const id = coachingKey(coaching);
+    // Above what is said of the same paragraph now: there the writer was typing.
+    for (const n of left) {
+      const from = wholeParagraph(cur?.text ?? '', n.paragraph)?.from;
+      const at = from === undefined ? -1 : groups.findIndex((g) => g.from === from);
+      const next = at < 0 ? undefined : groups[at];
+      const place = next ? items.findIndex((i) => i.id === coachingKey(next.coaching)) : items.length;
+      items.splice(place, 0, { id: `words ${n.id}`, key: '', draw: () => this.drawWords(n) });
+    }
+    const els = items.map(({ id, key, draw }) => {
       const was = stale.get(id);
       const now = was?.key === key ? was : { key, ...draw() };
       if (was === now) stale.delete(id);
@@ -393,6 +437,7 @@ export class NotesView extends ItemView {
     for (const { el } of stale.values()) el.remove();
     for (const [i, el] of els.entries()) if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
     for (const { kinds } of this.drawn.values()) for (const [family, kind] of kinds) kind.show(this.host.elsewhere(family));
+    for (const { boxes } of this.drawn.values()) for (const box of boxes) box.show();
     refocus();
   }
 
@@ -406,7 +451,10 @@ export class NotesView extends ItemView {
   private emptyList(root: HTMLElement, path: string | null): void {
     root.empty();
     this.drawn.clear();
-    if (path !== this.drawnPath) this.openChecks.clear();
+    if (path !== this.drawnPath) {
+      this.openChecks.clear();
+      this.boxes.clear();
+    }
     this.drawnPath = path;
   }
 
@@ -428,7 +476,11 @@ export class NotesView extends ItemView {
       .flatMap((el) => Array.from(el.querySelectorAll<HTMLElement>(part)))
       .find((el) => el.dataset.path === held.dataset.path) : null);
     return () => {
-      if (root.contains(held)) return;
+      if (root.contains(held)) {
+        // Moved into a new card, it is there without the focus.
+        if (root.ownerDocument.activeElement === root.ownerDocument.body) held.focus({ preventScroll: true });
+        return;
+      }
       const now = new Map(this.notes().map((el) => [el.dataset.note, el]));
       const next = at < 0 ? undefined : [...order.slice(at), ...order.slice(0, at).reverse()].find((id) => now.has(id));
       const to = same() ?? now.get(next);
@@ -450,6 +502,8 @@ export class NotesView extends ItemView {
       else this.folded.delete(name);
       group.toggleClass('is-folded', now);
       fold.setAttr('aria-expanded', String(!now));
+      this.renderRun();
+      this.renderUndo();
     });
     return { group, head };
   }
@@ -508,12 +562,51 @@ export class NotesView extends ItemView {
 
     const body = group.createDiv({ cls: 'wb-group-body' });
     const kinds: Drawn['kinds'] = [];
-    for (const { note: n, state } of g.notes) {
-      const { kind } = this.drawNote(body, n, state);
+    const boxes: Argument[] = [];
+    for (const { note: n, state, isOff } of g.notes) {
+      const { card, kind } = this.drawNote(body, n, state, false, isOff);
       if (kind) kinds.push([n.family, kind]);
+      const box = this.boxFor(n);
+      box.moveTo(card);
+      boxes.push(box);
     }
     this.drawAsides(body, g);
-    return { el: group, kinds };
+    return { el: group, kinds, boxes };
+  }
+
+  /** The note went, and what the writer typed against it did not. */
+  private drawWords(n: StoredNote): Omit<Drawn, 'key'> {
+    const el = createDiv({ cls: 'wb-words', attr: { tabindex: '-1', role: 'group', 'aria-label': 'Your words about a note that is gone' } });
+    const head = el.createDiv({ cls: 'wb-note-head' });
+    head.createSpan({ cls: 'wb-note-quote', text: `“${n.quote}”`, attr: { title: n.quote } });
+    const x = head.createEl('button', { cls: 'wb-dismiss clickable-icon', attr: { 'aria-label': 'Remove your words. You cannot undo this' } });
+    setIcon(x, 'x');
+    x.addEventListener('click', () => this.host.dropWords(rootOf(n.id)));
+    el.createDiv({ cls: 'wb-note-diagnosis', text: 'This note is no longer in the list. What you wrote about it is kept here.' });
+    const box = this.boxFor(n);
+    box.moveTo(el);
+    return { el, kinds: [], boxes: [box] };
+  }
+
+  private boxFor(note: StoredNote): Argument {
+    const root = rootOf(note.id);
+    const known = this.boxes.get(root);
+    if (known) {
+      known.note = note;
+      return known.box;
+    }
+    // Another computer can have changed the note, so the newest is asked for each time.
+    const now = () => this.boxes.get(root)?.note ?? note;
+    const box = new Argument({
+      state: () => this.host.argument(now()),
+      type: (words) => this.host.typeWords(root, words),
+      open: (isOpen) => this.host.openArgument(root, isOpen),
+      send: () => this.host.argue(now().id),
+      stop: () => this.host.stop(),
+      remove: () => this.host.removeArgument(now().id),
+    });
+    this.boxes.set(root, { box, note });
+    return box;
   }
 
   /** How many more things the reader noticed. What they are, when the writer asks: it is all here, and nothing is sent. */
@@ -564,15 +657,16 @@ export class NotesView extends ItemView {
     }
   }
 
-  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone', isMainAside = false): { kind: KindOfNote | null } {
+  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone', isMainAside = false, isOff = false): { card: HTMLElement; kind: KindOfNote | null } {
     const card = parent.createDiv({ cls: `wb-note is-${state === 'open' ? 'open' : 'done'}`, attr: { tabindex: '0' } });
     card.dataset.note = n.id;
+    card.toggleClass('is-off', isOff);
     card.addEventListener('focus', () => this.host.select(n.id));
 
     const head = card.createDiv({ cls: 'wb-note-head' });
     const quote = head.createEl(state === 'open' ? 'a' : 'span', { cls: 'wb-note-quote', text: `“${n.quote}”`, attr: { title: n.quote } });
     if (state === 'open') quote.addEventListener('click', () => this.host.reveal(n));
-    const x = head.createEl('button', { cls: 'wb-dismiss clickable-icon', attr: { 'aria-label': state === 'open' ? 'Dismiss this note' : 'Clear this note' } });
+    const x = head.createEl('button', { cls: 'wb-dismiss clickable-icon', attr: { 'aria-label': isOff ? 'Remove this note' : state === 'open' ? 'Dismiss this note' : 'Clear this note' } });
     setIcon(x, 'x');
     x.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -584,7 +678,7 @@ export class NotesView extends ItemView {
       setIcon(done.createSpan({ cls: 'wb-note-done-icon' }), 'check');
       done.createSpan({ text: state === 'rewritten' ? 'Rewritten' : 'The paragraph is gone' });
       card.createDiv({ cls: 'wb-note-move', text: n.move || n.diagnosis });
-      return { kind: null };
+      return { card, kind: null };
     }
     card.createDiv({ cls: 'wb-note-diagnosis', text: n.diagnosis });
     if (n.move) card.createDiv({ cls: 'wb-note-move', text: n.move });
@@ -609,7 +703,7 @@ export class NotesView extends ItemView {
         else this.askedElsewhere.delete(n.id);
       },
     });
-    return { kind };
+    return { card, kind };
   }
 
   private notes(): HTMLElement[] {

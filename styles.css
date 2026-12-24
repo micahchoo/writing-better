@@ -172,3 +172,30 @@ button.wb-elsewhere-button:focus-visible { box-shadow: 0 0 0 2px var(--backgroun
 .wb-note-done { display: flex; align-items: center; gap: var(--size-4-1); margin-top: var(--size-4-1); color: var(--color-green); font-size: var(--font-ui-small); font-weight: var(--font-medium); }
 .wb-note-done-icon { display: inline-flex; }
 .wb-note-done-icon svg { width: 14px; height: 14px; }
+
+/* Arguing with a note. While a request runs, the box keeps its height, so nothing below it moves when the answer comes. */
+.wb-argue { margin-top: var(--size-4-2); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.wb-argue.is-held { overflow: auto; }
+.wb-argue.is-hidden { display: none; }
+.wb-argue .is-hidden { display: none; }
+button.wb-argue-ask { height: auto; min-height: 24px; padding: 0; border: 0; box-shadow: none; background: none; color: var(--text-muted); font-size: var(--font-ui-smaller); text-decoration: underline; cursor: pointer; }
+button.wb-argue-ask:hover { background: none; color: var(--text-normal); }
+.wb-argue button:focus-visible, .wb-argue-answer:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }
+.wb-argue-answer:focus { outline: none; }
+.wb-argue-hint, .wb-argue-line { color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; }
+.wb-argue-hint.is-trouble { color: var(--text-normal); }
+textarea.wb-argue-field { display: block; width: 100%; margin: var(--size-4-1) 0; resize: vertical; }
+textarea.wb-argue-field:read-only { opacity: 0.7; }
+.wb-argue-row { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-top: var(--size-4-2); }
+.wb-argue-row button { height: auto; min-height: var(--input-height); white-space: normal; }
+.wb-argue-row button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.wb-argue-row .wb-argue-stop { margin-inline-start: auto; }
+.wb-argue-row .wb-argue-stop.is-off { visibility: hidden; }
+.wb-argue-title { color: var(--text-normal); font-weight: var(--font-semibold); }
+.wb-argue-quote { margin-top: var(--size-4-1); color: var(--text-muted); font-style: italic; }
+.wb-argue-reason { margin-top: var(--size-4-1); color: var(--text-normal); line-height: 1.45; }
+.wb-argue-words, .wb-argue-kept { margin-top: var(--size-4-1); color: var(--text-muted); white-space: pre-wrap; }
+.wb-words { margin: 0 var(--size-4-1) var(--size-4-4) var(--size-4-6); padding: var(--size-4-2) var(--size-4-2) var(--size-4-2) var(--size-4-3); border-left: 2px solid var(--background-modifier-border-focus); outline: none; }
+.wb-words .wb-dismiss { opacity: 1; }
+.wb-note.is-off { --wb-c: var(--background-modifier-border-focus); }
+.wb-note.is-off > .wb-note-diagnosis, .wb-note.is-off > .wb-note-move { color: var(--text-faint); text-decoration: line-through; }

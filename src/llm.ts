@@ -88,7 +88,7 @@ export function explainError(message: string, cfg: Pick<LlmConfig, 'baseUrl' | '
   }
   if (/HTTP 404/.test(message) && /model/i.test(message)) return missingModel(cfg.model);
   if (/HTTP 40[13]/.test(message)) return 'The server refused the API key. Check it in Writing Better’s settings.';
-  if (/wrong shape|not JSON|no message content|empty reply/.test(message)) {
+  if (/wrong shape|the answer (?:quotes|writes)|not JSON|no message content|empty reply/.test(message)) {
     return 'The model’s reply could not be used. Try again; a larger model fails less often.';
   }
   if (/too long for the server/.test(message)) return `The text is too long for the context of ${cfg.model} on this server. Give the model a longer context, 4096 tokens or more.`;

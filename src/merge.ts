@@ -3,7 +3,7 @@
 // stores into the one that holds what both did.
 //
 // A store is seen here as a map of records: a Coaching, a note, a Removal, an
-// Outcome, a move of a file. Each record carries stamps, and the later stamp
+// Outcome, an Objection, a move of a file. Each record carries stamps, and the later stamp
 // wins. Thus the join is a maximum: the order of the files, and a file read
 // twice, change nothing.
 //
@@ -22,6 +22,7 @@
 // No import from "obsidian"; every function returns a new store.
 
 import { NOW } from './asides';
+import type { Objection } from './objection';
 import type { Coaching, Move, NoteStore, Outcome, Removal, StoredNote } from './store';
 
 const STAMP = /^[0-9a-z]{9}-[0-9a-z]*$/;
@@ -97,6 +98,7 @@ type Said =
   | { kind: 'note'; in: string; path: string; after: string | undefined; note: StoredNote }
   | { kind: 'removal'; removal: Removal }
   | { kind: 'outcome'; outcome: Outcome }
+  | { kind: 'objection'; objection: Objection }
   | { kind: 'move'; move: Move };
 
 interface Rec {
@@ -175,6 +177,7 @@ function flatten(store: Partial<NoteStore>): Recs {
     }
     add(recs, `o:${key}`, { ...stamps(o, o.at), says: { kind: 'outcome', outcome: { ...bare(o), note: key } } });
   }
+  for (const o of store.objections ?? []) add(recs, `j:${o.note}`, { ...stamps(o, o.at), says: { kind: 'objection', objection: bare(o) } });
   // A name can be used again and go elsewhere again, so each move is a record of its own. It never changes.
   for (const m of store.moved ?? []) add(recs, `m:${m.v}`, { ...stamps(m, 0), says: { kind: 'move', move: bare(m) } });
   // 0.3.0 left no stamp for what it removed, but its Removals tell.
@@ -203,6 +206,7 @@ function unflatten(recs: Recs): NoteStore {
     else if (says.kind === 'note') notes.push({ rec, says });
     else if (says.kind === 'removal') store.removals.push({ ...says.removal, ...stamped });
     else if (says.kind === 'outcome') store.outcomes.push({ ...says.outcome, ...stamped });
+    else if (says.kind === 'objection') (store.objections ??= []).push({ ...says.objection, ...stamped });
     else store.moved.push({ ...says.move, v });
   }
   notes.sort((a, b) => a.says.note.at - b.says.note.at || byText(a.says.note.id, b.says.note.id));
@@ -230,6 +234,7 @@ function unflatten(recs: Recs): NoteStore {
   }
   store.removals.sort((a, b) => byStamp(a, b) || byText(removalKey(a), removalKey(b)));
   store.moved.sort(byStamp);
+  store.objections?.sort((a, b) => byStamp(a, b) || byText(a.note, b.note));
   store.outcomes.sort((a, b) => a.at - b.at || byStamp(a, b) || byText(a.note ?? '', b.note ?? ''));
   return store;
 }
@@ -333,20 +338,21 @@ export function stamp(prev: NoteStore, next: NoteStore, clock: Clock, outcomeLim
   const removed = next.outcomes.length >= outcomeLimit ? outgoing.filter((o) => o.at > (next.outcomes[0]?.at ?? 0)) : outgoing;
   const oldest = next.removals.length >= REMOVAL_LIMIT && next.removals[0] ? prev.removals.indexOf(next.removals[0]) : 0;
   const undone = without(prev.removals, next.removals).filter((r) => prev.removals.indexOf(r) >= oldest);
-  const was = flatten({ byPath: only(prev.byPath, paths), deleted: only(prev.deleted, held), removals: undone, outcomes: removed });
+  const was = flatten({ byPath: only(prev.byPath, paths), deleted: only(prev.deleted, held), removals: undone, outcomes: removed, objections: without(prev.objections ?? [], next.objections ?? []) });
 
   const now = clock.tick();
   const removals = next.removals.map((r) => (r.id || prev.removals.includes(r) ? r : { ...r, id: now }));
   // One act moves one file at most.
   const moved = next.moved.map((m) => (m.v ? m : { ...m, v: now }));
-  const after = flatten({ byPath: only(next.byPath, paths), deleted: only(next.deleted, held), moved: without(moved, prev.moved), removals: without(removals, prev.removals), outcomes: without(next.outcomes, prev.outcomes) });
+  const after = flatten({ byPath: only(next.byPath, paths), deleted: only(next.deleted, held), moved: without(moved, prev.moved), removals: without(removals, prev.removals), outcomes: without(next.outcomes, prev.outcomes), objections: without(next.objections ?? [], prev.objections ?? []) });
   const part: Recs = new Map();
   for (const [key, found] of after) {
     const old = was.get(key);
     if (!found.says) continue;
     const rec = old?.says && old.had ? { ...found, had: true } : found;
     if (!old?.says) part.set(key, { ...rec, v: now, w: now });
-    else if (!saysSame(old.says, rec.says)) part.set(key, { ...rec, v: old.v, w: now });
+    // An answer to a new Objection is a new record, not a change of the last one: a removal that did not know of it must not win.
+    else if (!saysSame(old.says, rec.says)) part.set(key, { ...rec, v: rec.says?.kind === 'objection' ? now : old.v, w: now });
     else if (rec.had && !old.had) part.set(key, { ...old, had: true });
   }
   for (const [key, old] of was) if (old.says && !after.get(key)?.says) part.set(key, { v: now, w: now });
@@ -386,6 +392,7 @@ export function stamp(prev: NoteStore, next: NoteStore, clock: Clock, outcomeLim
     removals: removals.map((r) => mark(`r:${removalKey(r)}`, r)),
     outcomes: next.outcomes.map((o) => (o.note === undefined ? o : mark(`o:${o.note}`, o))),
     moved,
+    ...(next.objections ? { objections: next.objections.map((o) => mark(`j:${o.note}`, o)) } : {}),
   };
   return { store, change: unflatten(part) };
 }
