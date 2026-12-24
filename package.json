@@ -1,6 +1,6 @@
 {
   "name": "writing-better",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Obsidian plugin: an editor's notes on a paragraph. Reads it, looks up the craft card that fits, and says what to try.",
   "license": "MIT",
   "main": "main.js",

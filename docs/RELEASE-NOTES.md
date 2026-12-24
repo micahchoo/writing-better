@@ -1,21 +1,23 @@
-See what else the reader noticed in a paragraph.
+See where you rewrote the same kind of problem before.
 
-- **A line below the notes says how many more things the reader noticed.** Choose it to see them: your words, and what they do to a reader. Until now the plugin threw these away and did not tell you.
-- **Nothing is sent to show them.** The model says them in the answer that it gives anyway. The plugin makes the same requests as version 0.7.0, and the first notes are the same.
-- **“Reads well. Nothing to note.” now stands only where the reader named no problem.** Version 0.7.0 also said it when the reader had noticed something smaller, and when the model wrote no usable note on a main problem. You now see that main problem too, in the reader's words.
-- **Dismiss, Undo and Clear done notes work for them as for notes.** One that you dismissed stays away, also on your other computers, and also when you coach the same text again and the model says the same.
+- **The kind at the bottom of an open note leads to your own edits in other files.** It is underlined, with **See your rewrites** beside it, if you rewrote words for a note of the same kind in at least two other files. Choose it to see how each paragraph starts now, and choose one to go there.
+- **It shows places, not counts.** A kind that comes back is no proof of a habit: in our test, among twenty paragraphs that do not belong together, three had a kind in common in 85 of 100 draws.
+- **Nothing is sent for it.** The plugin reads the files on your computer.
+- **Your words are not copied.** The plugin keeps the name of the file and codes made from the paragraph, the newest 500, each for one year at most. **Forget all** in the settings removes them.
+- **Fixed: in Reading view, choosing a quote or a part could leave you where you were.** Now the view goes there.
+- **What you opened stays open.** “How to tell it worked” no longer closes when the panel is drawn again.
+- **Fixed: Undo could put back the wrong things that the reader noticed.** This could occur if you split a paragraph, coached both halves again, and then pressed Undo.
 
 What to know:
 
-- **They name no edit to try.** They are the words of the reader, without a note. The editor does not mark them.
-- **They are wrong or trivial more often than notes, so check them.** Of 45 written by a small Claude model, one Claude judge found 39 true and 34 useful, and a second, independent one found 37 and 35; our rule was at least 80% true and 60% useful. On paragraphs from published books, 4 of 9 were true. We did not measure this with a model that runs on your computer, or in a language other than English.
-- **For paragraphs that you coached with version 0.7.0 or earlier, nobody knows what else there was.** The panel says so once, at the end. If such a paragraph has no notes, it now says “No notes.” Coach the paragraph again to see more.
-- If you coach a paragraph again, the things from the older reading go with it. **Undo** brings them back.
-- The words of one that you dismissed stay in the plugin folder for 30 days, for **Undo**, as for a note.
-- If something cannot be shown, for example because its quote is not in your text, the panel says only that there was one.
-- This is for paragraphs, not for **Read the whole piece**.
+- The model chooses the kind of a note, and it can be wrong.
+- “Rewrote” means that you changed or cut words that the note was about, and the paragraph is still there. Bold, a link, a comma or a corrected letter do not count. The plugin does not know if the paragraph is better.
+- A note that you dismissed while its words were there does not count. A copy of a file counts as the same file.
+- In doubt the kind is not underlined, for example if you changed most of the paragraph, or split it.
+- It starts almost empty. Notes that you made with version 0.7.0 or later and that are still in the panel count. Notes that you cleared with an earlier version do not, because no version kept where they were.
+- If you delete a file in Obsidian, its name and codes go after 30 days, when Obsidian starts.
 
-Your writing notes and settings load as before. Version 0.7.0 can still open them. It keeps what else the reader noticed, but does not show it.
+Your writing notes and settings load as before. Version 0.8.0 can still open them. It does not show where you rewrote.
 
 Tested in Obsidian 1.16 on Linux, with a stand-in for the language model. Not tested on Windows and macOS.
 

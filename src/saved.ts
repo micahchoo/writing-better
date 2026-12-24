@@ -9,7 +9,8 @@
 //                           it, and a crash can only cost its last line. Other
 //                           computers read it when a sync tool brings it. Each
 //                           start begins a new one with its first change, and
-//                           now and then all of them become one.
+//                           now and then all of them become one, and always
+//                           when the writer had something forgotten.
 //
 // Two computers can have one name: a home folder was copied to the second one.
 // As each start has a file of its own, none is written by both. A file with
@@ -29,6 +30,7 @@ import { changeSettings, heldBeside, joinSettings, lacksSettings, plainSettings,
 import type { Dated, Settings } from './setting-merge';
 import { OUTCOME_LIMIT, countNotes, emptyStore, forgetAsides, readStore, tidy } from './store';
 import type { NoteStore } from './store';
+import { FORGOTTEN } from './traces';
 
 type Disk = Pick<DataAdapter, 'read' | 'write' | 'append' | 'copy' | 'stat' | 'list' | 'remove'>;
 
@@ -103,6 +105,8 @@ export class Saved {
   private isUnproven = false;
   private queue: Promise<unknown> = Promise.resolve();
   private isClosed = false;
+  /** Up to when the own files were cleared of what the writer had forgotten: the stamp of that. */
+  private clearedOf: string | undefined;
   /** Damaged files of this turn. What to say of them is known when all files are read. */
   private damaged: { path: string; name: string; part: boolean; hadSettings: boolean }[] = [];
 
@@ -134,6 +138,7 @@ export class Saved {
       this.pending = [];
       this.note(missingFrom(own.store, this.store));
       if (this.dated !== own.dated) this.pending.push({ settings: writeSettings(this.dated) });
+      this.clearedOf = own.store.gone[FORGOTTEN];
       if (own.isStale) await this.rewriteOwn(own.files, own.unread);
       await this.write();
     });
@@ -460,7 +465,9 @@ export class Saved {
       const known = { ...s, gone: store.gone };
       return forgetAsides(known, this.now()) !== known;
     };
-    if (store !== all || stores.some(hasOldWords)) isStale = true;
+    const traced = new Set(store.outcomes.filter((o) => o.trace).map((o) => o.note));
+    const hasOldTrace = (s: NoteStore) => s.outcomes.some((o) => o.trace && !traced.has(o.note));
+    if (store !== all || stores.some(hasOldWords) || stores.some(hasOldTrace)) isStale = true;
     if (bytes > SPARE_BYTES && bytes > 2 * JSON.stringify(store).length + SPARE_BYTES) isStale = true;
     return { store, dated, files, unread, isStale };
   }
@@ -492,7 +499,25 @@ export class Saved {
     }
   }
 
+  /**
+   * The writer had it forgotten where words were rewritten, here or on another
+   * computer. The own files still have it in their older lines. If they cannot
+   * be written now, the next start does it.
+   */
+  private async clearOwn(): Promise<void> {
+    const at = this.store.gone[FORGOTTEN];
+    if (at === this.clearedOf || this.pending.length) return;
+    this.clearedOf = at;
+    const unread = new Set(this.troubles.filter((t) => t.kind === 'locked').map((t) => t.path));
+    await this.rewriteOwn(await this.ownFiles(), unread);
+  }
+
   private async writeOwn(): Promise<void> {
+    await this.appendOwn();
+    await this.clearOwn();
+  }
+
+  private async appendOwn(): Promise<void> {
     const lines = this.pending;
     if (!lines.length) return;
     this.ownPath ??= this.newOwn(await this.ownFiles());

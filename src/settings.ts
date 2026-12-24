@@ -3,10 +3,11 @@
 // base class renders `getSettingDefinitions()`, and the same array is what
 // Obsidian's settings search indexes.
 //
-// Two rows are `render`, each because no declarative control can do the job:
-// the API key (no control masks its input) and the old download (a button).
+// Three rows are `render`, each because no declarative control can do the job:
+// the API key (no control masks its input), the old download and the button
+// that forgets (buttons).
 
-import { PluginSettingTab } from 'obsidian';
+import { Notice, PluginSettingTab } from 'obsidian';
 import type { App, Plugin, Setting, SettingDefinitionItem } from 'obsidian';
 import { oldDownloadText } from './old-download';
 import type { OldDownload } from './old-download';
@@ -32,7 +33,11 @@ export interface SettingsHost extends Plugin {
   old: OldDownload | null;
   oldFolder(): string;
   openOld(): void;
+  forgetRewritten(): Promise<void>;
 }
+
+/** A question cannot be read in less. */
+const READ_MS = 1000;
 
 type ControlKey = 'baseUrl' | 'model' | 'apiKey';
 
@@ -71,6 +76,38 @@ export class WritingBetterSettingTab extends PluginSettingTab {
               setting.addText((t) => {
                 t.inputEl.type = 'password';
                 t.setPlaceholder('None').setValue(this.host.settings.apiKey).onChange((v) => void this.setControlValue('apiKey', v));
+              });
+            },
+          },
+        ],
+      },
+      {
+        type: 'group',
+        heading: 'Where you rewrote',
+        items: [
+          {
+            name: 'Forget where you rewrote',
+            desc: 'When you clear a note after you rewrote its words, or coach that paragraph again, the plugin keeps the name of the file and codes made from the paragraph, not your words. With them, a later note can lead you back there. It keeps the newest 500, each for one year at most. This removes them all, and the notes that you have now do not count again. If you use a sync tool, what another computer wrote goes when Obsidian there gets the change. You cannot undo it.',
+            aliases: ['history', 'clear', 'privacy', 'delete'],
+            render: (setting: Setting) => {
+              setting.addButton((b) => {
+                let isSure = false;
+                let askedAt = 0;
+                const ask = (next: boolean) => {
+                  isSure = next;
+                  askedAt = Date.now();
+                  b.setButtonText(next ? 'Forget all. No undo' : 'Forget all');
+                };
+                ask(false);
+                b.buttonEl.addEventListener('blur', () => ask(false));
+                b.onClick(async () => {
+                  if (!isSure) return ask(true);
+                  // The second half of a double click is no answer.
+                  if (Date.now() - askedAt < READ_MS) return;
+                  ask(false);
+                  await this.host.forgetRewritten();
+                  new Notice('Forgotten. Only notes made from now on count again.');
+                });
               });
             },
           },

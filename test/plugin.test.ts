@@ -27,7 +27,7 @@ class Plugin {
 class Nothing { constructor(_: unknown, readonly now?: unknown) {} update() {} open() {} look() {} close() {} }
 /** What a server says; a test puts its own here. */
 let answer: (r: { url: string; body?: string }) => Promise<{ status: number; text: string }> = async () => ({ status: 0, text: '' });
-void mock.module('obsidian', () => ({ TFile, TFolder, Plugin, Notice: Nothing, MarkdownView: class {}, ItemView: Nothing, Modal: Nothing, PluginSettingTab: Nothing, Menu: Nothing, setIcon() {}, FileSystemAdapter: class {}, requestUrl: (r: { url: string; body?: string }) => answer(r), editorInfoField: {} }));
+void mock.module('obsidian', () => ({ TFile, TFolder, Plugin, Notice: Nothing, MarkdownView: class {}, ItemView: Nothing, Modal: Nothing, PluginSettingTab: Nothing, Menu: Nothing, setIcon() {}, FileSystemAdapter: class {}, requestUrl: (r: { url: string; body?: string }) => answer(r), editorInfoField: {}, Keymap: { isModEvent: () => false }, Scope: class { register() {} } }));
 
 const DIR = '.obsidian/plugins/writing-better';
 const DATA = `${DIR}/data.json`;

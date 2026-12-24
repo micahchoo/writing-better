@@ -11,6 +11,7 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Names one edit.** A note says what the words do to a reader, then names one edit to try first. The edit comes from a bank of 170 craft cards.
 - **Shows both lines after an edit.** Coach a paragraph again after you changed it, and the panel shows what a reader took from it before the edit, below what a reader takes now.
 - **Shows what each part tells a reader, if you ask.** One short line for each part of the whole note, so that you can compare it with what you meant.
+- **Leads you back to your own edits.** If you rewrote words for the same kind of note in at least two other files, a line on the note leads there.
 - **Says how much it left out.** If the reader noticed more than the notes tell you, one line below them says how many things. Choose the line to see them. Nothing is sent for that.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
 - **Never writes your prose.** A code check refuses any note that gives you a replacement sentence. The words stay yours.
@@ -88,6 +89,37 @@ In Chinese and Japanese, 13 letters in a row count as eight words, and in Thai, 
 To remove an older line, point at the paragraph's group and choose the **×** beside **Before the edit**. You cannot undo this. The older reading itself stays in the plugin's files for up to 30 days, so that **Undo** can bring it back: see **Privacy and network use**.
 
 This works for paragraphs. When you read the whole piece again, the new lines replace the older ones, as before.
+
+## Where you rewrote this kind before
+
+A note says that some words name a feeling and show nothing. You had such a note last month, in another file, and you found a way out. This leads you back to it.
+
+The kind of a note is the grey word at its bottom, such as **Specificity**. If you rewrote words for that kind before, the word is underlined, and beside it stands **See your rewrites**. Choose it. For each file you see its name and how the paragraph starts now. Choose one to go to the paragraph. Hold Ctrl (Cmd on a Mac) to open it in a new tab.
+
+The model chooses the kind, and the model can be wrong.
+
+- **Nothing is sent.** The plugin reads the files on your computer.
+- **It is not a finding about you.** We took a language model's recorded answers on 120 separate test paragraphs, and drew some at random. Among five paragraphs, two had a kind in common in 36 of 100 draws, and three in 3 of 100. Among twenty, three had one in common in 85 of 100. Some kinds come up for everyone, so the plugin shows no counts.
+- **“Rewrote” means that you changed or cut words that the note was about, and the paragraph is still there.** The plugin does not know why you changed them, or if the paragraph is better now.
+- **Small repairs do not count.** Bold, a link, a comma, a capital, another kind of quotation mark or a wrong letter that you corrected are not a rewrite here. The same is true if Obsidian changes a link because you renamed its file. The panel is less strict: there, such a note does read as **Rewritten**.
+- **A note that you dismissed while its words were there does not count.** If you put the old words back, the place goes from the list too.
+
+It needs at least two other files, so with the open note there are three. It shows five at most, the newest. Each file counts once, also if you coached it many times. A copy counts as the same file: two files are taken for copies if eight words in a row of that paragraph are in both, or a fifth of the shorter text.
+
+| When it is silent | Why |
+| --- | --- |
+| You changed most of the paragraph | The plugin is not sure that it is the same one. At least a row of eight words must be left when the note goes. |
+| You split the paragraph in two | The two halves both look like it, and the plugin does not guess. |
+| You changed only a letter or two in each word, such as “he” to “she” | It cannot tell this from a correction. |
+| Another paragraph in that file is like it | It could lead to the wrong one. |
+| The paragraph is now in a comment, or deleted | It shows only what a reader of that file can see. |
+| The note was made with version 0.6.0 or earlier, or it was cleared or replaced with 0.8.0 or earlier | Those versions did not keep where it was. |
+| You moved the file outside Obsidian, and it has no other notes | The plugin finds a moved file by its notes. |
+| There are very many notes of this kind | It looks in 40 files at most, the newest first. |
+
+**What is kept.** While a note is in the panel, nothing new is kept. When it goes after you rewrote its words, the plugin keeps the kind, the date, the name of the file, and codes made from the paragraph and the quote. Your words are not in it. It keeps the newest 500, each for one year after the note was made. If you delete the file in Obsidian, they go after 30 days, when Obsidian starts. If the file is deleted while Obsidian is closed, they stay for the rest of the year, but the panel does not show the place.
+
+**To forget it all,** open the settings and press **Forget all** twice. A double click only asks. The notes that you have now stay, but they do not count here again. The codes that this computer wrote go from its files at once. If a sync tool copies the plugin's folder, the file that another computer wrote still has codes until Obsidian on that computer gets the change. Copies that your sync tool or your backup keeps are not the plugin's, and it does not change them.
 
 ## Read the whole piece
 
@@ -185,6 +217,10 @@ Give the sync tool time to finish before you continue on another computer. If tw
 
 Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
 
+### If one computer still has 0.8.0
+
+Version 0.8.0 opens the same data and does not show where you rewrote. It hands on what this version kept. For a note that you clear or replace in 0.8.0, nobody knows later where it was. If you press **Forget all** here, the files that 0.8.0 wrote on its computer can keep the codes for longer. This version does not show them.
+
 ### If one computer still has 0.7.0
 
 Version 0.7.0 opens the same data and keeps what else the reader noticed, but does not show it. A reading that you make in 0.7.0 has nothing of it. What you dismissed here stays away here, and only this version can bring it back. If you clear notes and such things together, 0.7.0 can bring back the notes, and this version then the rest. Files that 0.7.0 wrote on its computer can keep the words of a dismissed one for longer than 30 days.
@@ -236,6 +272,7 @@ You can give hotkeys to **Go to the next writing note** and **Go to the previous
 | Server address | Any server with an OpenAI-compatible API. The default is Ollama at `http://127.0.0.1:11434/v1`. |
 | Model name | The model on that server. A larger model notices more. The plugin sends text to this model only. |
 | API key | Only if your server needs one. Obsidian keeps it in secret storage on this device. |
+| Forget where you rewrote | Removes what the plugin keeps for **See your rewrites**. You cannot undo it. |
 | Old download | Only there if you used version 0.4.0 or earlier. See below. |
 
 The Writing notes panel tells you when the server cannot be reached or does not have the model, and what to do. If the server does not answer in 15 seconds, the panel tells you that too.
@@ -266,9 +303,10 @@ If a sync tool copies the plugin's folder to other computers, install 0.5.0 on t
 - Ollama can offer cloud models. These do not run on your computer: Ollama sends your text on. The plugin knows a cloud model only by its name, and marks each name with "cloud" in it. If you copied a cloud model to a name without that word, the plugin cannot tell.
 - The writing notes, with the paragraph each one is about, and the lines on what each part tells a reader, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
 - What else the reader noticed is kept with the reading: the reader's sentence and your words that it is about, eight at most for each paragraph.
+- For a note that went after you rewrote its words, the plugin keeps the name of the file and codes made from the paragraph: see **Where you rewrote this kind before**. Someone who has your text can compute the same codes and so see that it was the same text. Nobody can read your text from them, but a very short quote could be guessed.
 - With each paragraph that you coach, the plugin keeps the name of the model, and if another paragraph in the note was like it. If you coached it again after an edit, it also keeps the line from before the edit with its date and its model: at most three such lines, for as long as the new reading stays. It does not keep your older words with them.
 - Your older words themselves are kept as before: in the readings that you replaced or removed, for up to 30 days, so that you can bring them back. The older reader's line is kept there too. This is also true when you put words in a comment. **×** beside **Before the edit** does not remove those readings.
-- What you remove can stay longer in the `notes-….jsonl` files, until the plugin writes them anew. It does that when Obsidian starts and there are eight of them, or when they hold something that is past its 30 days. To remove all of it at once, see the end of **If a file is damaged**.
+- What you remove can stay longer in the `notes-….jsonl` files, until the plugin writes them anew. It does that when Obsidian starts and there are eight of them, or when they hold something that is past its 30 days. **Forget all** does it too. To remove all of it at once, see the end of **If a file is damaged**.
 - The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. The same is true for the other things that the reader noticed and you dismissed. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
 - The API key is not in these files. Obsidian keeps it on this device.
 

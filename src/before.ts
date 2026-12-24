@@ -11,9 +11,10 @@
 // No import from "obsidian".
 
 import { HOLE, withoutComments } from './hidden';
-import { LONG_ENOUGH, weightOf, wholeParagraph, wordsOf } from './locate';
+import { wholeParagraph, wordsOf } from './locate';
 import { coachingKey } from './merge';
 import { paragraphs } from './paragraphs';
+import { FORMULA, isEditOf, rowsOf, shareAny } from './same-text';
 import { coachingsFor } from './store';
 import type { Coaching, NoteStore } from './store';
 
@@ -31,40 +32,11 @@ export interface EarlierLine {
 const LINES = 3;
 /** The schema asks for 400 characters. Not every server keeps to it. */
 const LONGEST = 1000;
-/** Of the words of the shorter text, so many must be in the other one. */
-const MOST = 0.5;
-
-/** Two paragraphs of one note with so many words in a row in common are written after one pattern, as the days of a diary are. The next one will have them too. */
-const FORMULA = 6;
-
 /** A text as a reader gets it, without comments, and what the comments say. Line breaks do not count. */
 function readIn(raw: string, shown = withoutComments(raw)): { text: string; hidden: string[] } {
   const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
   const hidden = Array.from(shown.matchAll(new RegExp(`${HOLE}(?:[${HOLE}\\s]*${HOLE})?`, 'g')), (m) => flat(raw.slice(m.index, m.index + m[0].length)));
   return { text: flat(shown.split(HOLE).join('')), hidden };
-}
-
-/** Every row of words that is just so long. */
-function rowsOf(words: string[], least = LONG_ENOUGH): Set<string> {
-  const rows = new Set<string>();
-  let sum = 0;
-  let from = 0;
-  for (const [i, w] of words.entries()) {
-    sum += weightOf(w);
-    while (sum - weightOf(words[from] ?? '') >= least * 12) sum -= weightOf(words[from++] ?? '');
-    if (sum >= least * 12) rows.add(words.slice(from, i + 1).join(' '));
-  }
-  return rows;
-}
-
-const shareAny = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
-
-/** Is one text the other one, edited? Chance does not put the same eight words in a row in both. */
-function isEditOf(older: string, now: string): boolean {
-  const [a, b] = [wordsOf(older), wordsOf(now)];
-  if (!shareAny(rowsOf(a), rowsOf(b))) return false;
-  const [one, two] = [new Set(a), new Set(b)];
-  return [...one].filter((w) => two.has(w)).length >= Math.min(one.size, two.size) * MOST;
 }
 
 /** The new Coaching with what must be kept beside it: if it can be known again, and the lines of the Coachings that it will replace. */

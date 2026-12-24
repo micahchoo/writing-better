@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { asidesOf } from '../src/asides';
 import { merge } from '../src/merge';
 import { Saved } from '../src/saved';
-import { coachingsShown, countNotes, dismiss, notesFor, putCoaching, undoRemoval } from '../src/store';
+import { coachingsShown, countNotes, dismiss, forgetTraces, notesFor, putCoaching, undoRemoval } from '../src/store';
 import type { NoteStore, StoredNote } from '../src/store';
 
 const P = 'I walked to the harbour before dawn. It was a very important moment for me.';
@@ -91,6 +91,41 @@ class Computer {
   data = () => JSON.parse(this.disk.text(DATA)) as { settings: Record<string, unknown>; store: NoteStore };
 }
 const send = (from: Computer, to: Computer, path = DATA, mtime?: number) => to.disk.put(path, from.disk.text(path), mtime);
+
+describe('where the writer rewrote is forgotten', () => {
+  const rewrote = (note: string) => (s: NoteStore): NoteStore => ({ ...s, outcomes: [...s.outcomes, { note, at: clock, source: 'own', family: 'presence', level: 'idea', outcome: 'rewritten', delta: 0, trace: { path: 'a.md', made: clock, rows: 'abcdef', quote: '2.abcdef' } }] });
+  const codes = (c: Computer) => [...c.disk.files].filter(([, f]) => f.text.includes('"rows"')).map(([p]) => p.replace(/-\d+\.jsonl$/, ''));
+  test('the codes leave the files at once, and those of another computer as soon as it hears of it', async () => {
+    const [a, b] = [await new Computer('aaaaaa').start(), await new Computer('bbbbbb').start()];
+    await a.act(rewrote('x'));
+    await b.act(rewrote('y'));
+    const [mine, theirs] = [await a.coach(), await b.coach()];
+    for (const f of b.disk.names('notes-')) send(b, a, f);
+    send(b, a);
+    await a.saved.look();
+    expect(codes(a).sort()).toEqual([DATA, `${DIR}/notes-aaaaaa`, `${DIR}/notes-bbbbbb`]);
+    await a.act(forgetTraces);
+    expect(codes(a)).toEqual([`${DIR}/notes-bbbbbb`]);
+    expect(a.disk.names('notes-aaaaaa')).toHaveLength(1);
+    for (const f of a.disk.names('notes-aaaaaa')) send(a, b, f);
+    await b.saved.look();
+    expect(codes(b)).toEqual([]);
+    const written = b.disk.written;
+    await b.saved.look();
+    expect([b.disk.written, b.ids(), (await b.start()).ids(), (await a.start()).ids()]).toEqual([written, [mine, theirs], [mine, theirs], [mine, theirs]]);
+  });
+  test('the disk is full: nothing is lost, and the codes go when it can be written', async () => {
+    const a = await new Computer('aaaaaa').start();
+    await a.act(rewrote('x'));
+    const id = await a.coach();
+    a.disk.isFull = true;
+    await a.act(forgetTraces);
+    expect(codes(a)).toHaveLength(2);
+    a.disk.isFull = false;
+    await a.saved.look();
+    expect([codes(a), a.ids(), a.kinds()]).toEqual([[], [id], []]);
+  });
+});
 
 describe('another computer writes data.json', () => {
   test('its notes join ours, also when its file has an older date, and ours go back to it', async () => {

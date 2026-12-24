@@ -9,9 +9,10 @@
 // typing in a long note redraws one paragraph's group and no more;
 // selection, the cursor's paragraph and a flash are class toggles.
 
-import { ItemView, Menu, setIcon } from 'obsidian';
+import { ItemView, Menu, Scope, setIcon } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import type { Level } from './cards';
+import { KindOfNote } from './kind-of-note';
 import { modelNote } from './llm';
 import { groupStatus, groupsFor, wholesFor } from './marks';
 import type { Group, Whole } from './marks';
@@ -20,6 +21,7 @@ import { changeIn } from './outline';
 import { describeSkipped, partsNow } from './piece';
 import { asideNotes, describeDone, describeRemoval, describeReturn, donePart } from './store';
 import type { Coaching, Removal, StoredNote } from './store';
+import type { Rewritten } from './traces';
 
 export const VIEW_TYPE = 'writing-better-notes';
 
@@ -81,6 +83,9 @@ export interface PanelHost {
   look(): void;
   hideTrouble(path: string): void;
   reveal(note: StoredNote): void;
+  /** Other notes in which the writer rewrote words for a note of this Family. */
+  elsewhere(family: string): Rewritten[];
+  openRewritten(r: Rewritten, event: MouseEvent): void;
   select(id: string | null): void;
   dismiss(id: string): void;
   /** The newest thing the writer removed from this note, which `undo` brings back. */
@@ -94,11 +99,29 @@ export interface PanelHost {
   takeNewer(): void;
 }
 
+/** One group as it stands in the list. The kinds of its open notes change without a redraw. */
+interface Drawn {
+  key: string;
+  el: HTMLElement;
+  kinds: [family: string, kind: KindOfNote][];
+}
+
+/** What can have the focus in a card or a group, and has it again when that is drawn anew. */
+const HOLDS_FOCUS = ['.wb-note-check summary', '.wb-elsewhere-button', '.wb-elsewhere-place', '.wb-note-quote', '.wb-dismiss', '.wb-asides-button', '.wb-fold', '.wb-again'];
+
 const LEVEL_LABEL: Record<Level, string> = { idea: 'Idea', structure: 'Structure', line: 'Line' };
 
 export class NotesView extends ItemView {
   constructor(leaf: WorkspaceLeaf, private host: PanelHost) {
     super(leaf);
+    // Obsidian takes Ctrl+Enter for the link under the cursor of the editor, before the panel sees the key.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register(['Mod'], 'Enter', (e) => {
+      const at = this.listEl?.ownerDocument.activeElement;
+      if (!at?.hasClass('wb-elsewhere-place')) return;
+      at.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: e.ctrlKey, metaKey: e.metaKey }));
+      return false;
+    });
   }
 
   override getViewType(): string {
@@ -129,7 +152,7 @@ export class NotesView extends ItemView {
   private listEl: HTMLElement | null = null;
   private olderEl: HTMLElement | null = null;
   /** What each group last drew, by its Coaching: two computers can each have coached one paragraph. A redraw that would draw the same is skipped. */
-  private drawn = new Map<string, { key: string; el: HTMLElement }>();
+  private drawn = new Map<string, Drawn>();
   /** The note the list shows; null when it shows none. */
   private drawnPath: string | null = null;
   private drawnSetup = '';
@@ -139,6 +162,10 @@ export class NotesView extends ItemView {
   private folded = new Set<string>();
   /** Coachings of which the writer asked what else the reader noticed. */
   private asked = new Set<string>();
+  /** Notes of which the writer asked where else that kind was rewritten. */
+  private askedElsewhere = new Set<string>();
+  /** Notes of which "How to tell it worked" is open. */
+  private openChecks = new Set<string>();
 
   override async onOpen(): Promise<void> {
     const root = this.contentEl;
@@ -347,24 +374,25 @@ export class NotesView extends ItemView {
     const refocus = this.keepFocus(root);
     const stale = new Map(this.drawn);
     this.drawn.clear();
-    const items = [
+    const items: { coaching: Coaching | Whole; key: string; draw: () => Omit<Drawn, 'key'> }[] = [
       ...wholes.map((w) => {
         const isChanged = w.piece.mark !== mark;
         const isHere = partsNow(w.piece.parts, cur?.text ?? '').map((at) => at !== null);
-        return { coaching: w, key: JSON.stringify([isChanged, isHere]), draw: () => this.drawWhole(w, isChanged, isHere) };
+        return { coaching: w, key: JSON.stringify([isChanged, isHere]), draw: () => ({ el: this.drawWhole(w, isChanged, isHere), kinds: [] }) };
       }),
       ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.coaching.unshown, [g.notes, g.asides].map((all) => all.map((n) => [n.note.id, n.state]))]), draw: () => this.drawGroup(g) })),
     ];
     const els = items.map(({ coaching, key, draw }) => {
       const id = coachingKey(coaching);
       const was = stale.get(id);
-      const el = was?.key === key ? was.el : draw();
-      if (was?.el === el) stale.delete(id);
-      this.drawn.set(id, { key, el });
-      return el;
+      const now = was?.key === key ? was : { key, ...draw() };
+      if (was === now) stale.delete(id);
+      this.drawn.set(id, now);
+      return now.el;
     });
     for (const { el } of stale.values()) el.remove();
     for (const [i, el] of els.entries()) if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
+    for (const { kinds } of this.drawn.values()) for (const [family, kind] of kinds) kind.show(this.host.elsewhere(family));
     refocus();
   }
 
@@ -378,25 +406,33 @@ export class NotesView extends ItemView {
   private emptyList(root: HTMLElement, path: string | null): void {
     root.empty();
     this.drawn.clear();
+    if (path !== this.drawnPath) this.openChecks.clear();
     this.drawnPath = path;
   }
 
   /**
    * A redraw can destroy the element that has the focus, and the keys go with
-   * it. Afterwards the note keeps the focus; if it is gone, the one after it
-   * has it, so Delete can be pressed again. A mouse click leaves it on the
-   * list, where the undo key still works.
+   * it. Afterwards the same thing in the new card has it. If the note is gone,
+   * the one after it has it, so Delete can be pressed again. A mouse click on
+   * its × leaves it on the list, where the undo key still works.
    */
   private keepFocus(root: HTMLElement): () => void {
-    const held = root.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
+    const held = root.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement as HTMLElement : null;
     if (!held || held === root) return () => {};
     const order = this.notes().map((el) => el.dataset.note);
-    const at = held.hasClass('wb-note') ? order.indexOf((held as HTMLElement).dataset.note) : -1;
+    const at = held.hasClass('wb-note') ? order.indexOf(held.dataset.note) : -1;
+    const part = HOLDS_FOCUS.find((sel) => held.matches(sel));
+    const place = held.closest<HTMLElement>('.wb-note, .wb-group');
+    const same = () => (part && place ? Array.from(root.querySelectorAll<HTMLElement>('.wb-note, .wb-group'))
+      .filter((el) => el.dataset.note === place.dataset.note && el.dataset.paragraph === place.dataset.paragraph)
+      .flatMap((el) => Array.from(el.querySelectorAll<HTMLElement>(part)))
+      .find((el) => el.dataset.path === held.dataset.path) : null);
     return () => {
       if (root.contains(held)) return;
       const now = new Map(this.notes().map((el) => [el.dataset.note, el]));
       const next = at < 0 ? undefined : [...order.slice(at), ...order.slice(0, at).reverse()].find((id) => now.has(id));
-      (now.get(next) ?? root).focus({ preventScroll: next === undefined });
+      const to = same() ?? now.get(next);
+      (to ?? root).focus({ preventScroll: next === undefined });
     };
   }
 
@@ -448,7 +484,7 @@ export class NotesView extends ItemView {
     return group;
   }
 
-  private drawGroup(g: Group): HTMLElement {
+  private drawGroup(g: Group): Omit<Drawn, 'key'> {
     const para = g.coaching.paragraph;
     const { group, head } = this.startGroup(para);
     group.toggleClass('is-gone', g.from === null);
@@ -471,9 +507,13 @@ export class NotesView extends ItemView {
     if (was.length) this.drawBefore(words, g);
 
     const body = group.createDiv({ cls: 'wb-group-body' });
-    for (const { note: n, state } of g.notes) this.drawNote(body, n, state);
+    const kinds: Drawn['kinds'] = [];
+    for (const { note: n, state } of g.notes) {
+      const { kind } = this.drawNote(body, n, state);
+      if (kind) kinds.push([n.family, kind]);
+    }
     this.drawAsides(body, g);
-    return group;
+    return { el: group, kinds };
   }
 
   /** How many more things the reader noticed. What they are, when the writer asks: it is all here, and nothing is sent. */
@@ -524,7 +564,7 @@ export class NotesView extends ItemView {
     }
   }
 
-  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone', isMainAside = false): void {
+  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone', isMainAside = false): { kind: KindOfNote | null } {
     const card = parent.createDiv({ cls: `wb-note is-${state === 'open' ? 'open' : 'done'}`, attr: { tabindex: '0' } });
     card.dataset.note = n.id;
     card.addEventListener('focus', () => this.host.select(n.id));
@@ -544,7 +584,7 @@ export class NotesView extends ItemView {
       setIcon(done.createSpan({ cls: 'wb-note-done-icon' }), 'check');
       done.createSpan({ text: state === 'rewritten' ? 'Rewritten' : 'The paragraph is gone' });
       card.createDiv({ cls: 'wb-note-move', text: n.move || n.diagnosis });
-      return;
+      return { kind: null };
     }
     card.createDiv({ cls: 'wb-note-diagnosis', text: n.diagnosis });
     if (n.move) card.createDiv({ cls: 'wb-note-move', text: n.move });
@@ -553,10 +593,23 @@ export class NotesView extends ItemView {
       const check = card.createEl('details', { cls: 'wb-note-check' });
       check.createEl('summary', { text: 'How to tell it worked' });
       check.createDiv({ text: n.check });
+      check.open = this.openChecks.has(n.id);
+      check.addEventListener('toggle', () => {
+        if (check.open) this.openChecks.add(n.id);
+        else this.openChecks.delete(n.id);
+      });
     }
     const foot = card.createDiv({ cls: 'wb-note-foot' });
     foot.createSpan({ cls: `wb-level is-${n.level}`, text: LEVEL_LABEL[n.level] });
-    foot.createSpan({ text: this.host.familyName(n.family) });
+    const kind = new KindOfNote(card, foot, this.host.familyName(n.family), {
+      open: (r, e) => this.host.openRewritten(r, e),
+      isAsked: () => this.askedElsewhere.has(n.id),
+      ask: (isAsked) => {
+        if (isAsked) this.askedElsewhere.add(n.id);
+        else this.askedElsewhere.delete(n.id);
+      },
+    });
+    return { kind };
   }
 
   private notes(): HTMLElement[] {

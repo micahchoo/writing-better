@@ -134,6 +134,12 @@ button.wb-asides-button:focus-visible { box-shadow: 0 0 0 2px var(--background-m
 .wb-asides-button[aria-expanded="true"] .wb-asides-icon svg { transform: rotate(90deg); }
 .wb-asides-hint { margin-bottom: var(--size-4-2); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; }
 .wb-asides .wb-note { --wb-c: var(--background-modifier-border-focus); overflow-wrap: anywhere; }
+.wb-elsewhere .wb-asides-hint { margin-top: var(--size-4-2); }
+button.wb-elsewhere-place { display: block; width: 100%; height: auto; min-height: 24px; margin-bottom: var(--size-4-1); padding: var(--size-4-1) var(--size-4-2); border: 0; box-shadow: none; background: var(--background-modifier-hover); font-size: var(--font-ui-small); line-height: 1.45; text-align: start; white-space: normal; overflow-wrap: anywhere; cursor: var(--cursor-link); }
+button.wb-elsewhere-place:hover { background: var(--background-modifier-active-hover); }
+button.wb-elsewhere-place:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }
+.wb-elsewhere-name { color: var(--text-normal); font-weight: var(--font-medium); }
+.wb-elsewhere-words { color: var(--text-muted); }
 .wb-older { margin: 0 var(--size-4-3) var(--size-4-6); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; }
 .wb-older.is-hidden { display: none; }
 
@@ -153,6 +159,13 @@ button.wb-part.is-unread, button.wb-part.is-changed { color: var(--text-faint); 
 .wb-note-check summary:hover { color: var(--text-muted); }
 .wb-note-check > div { margin-top: var(--size-4-1); }
 .wb-note-foot { display: flex; align-items: center; gap: var(--size-4-2); margin-top: var(--size-4-2); color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.wb-kind { flex: 1; min-width: 0; line-height: 1.45; }
+button.wb-elsewhere-button { position: relative; display: flex; align-items: baseline; justify-content: flex-start; gap: var(--size-4-2); width: 100%; height: auto; min-height: 0; padding: 0; border: 0; box-shadow: none; background: none; color: var(--text-muted); font: inherit; line-height: inherit; text-align: start; white-space: normal; cursor: var(--cursor-link); }
+button.wb-elsewhere-button::after { content: ""; position: absolute; inset: calc(-1 * var(--size-4-1)) 0; }
+button.wb-elsewhere-button:hover { background: none; color: var(--text-normal); }
+button.wb-elsewhere-button:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }
+.wb-elsewhere-button .wb-kind-name { flex: 0 1 auto; min-width: 0; text-decoration: underline; }
+.wb-kind-says { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-level { padding: 0 var(--size-4-1); border-radius: var(--radius-s); background-color: rgba(var(--wb-line-rgb), 0.15); color: var(--text-muted); }
 .wb-level.is-idea { background-color: rgba(var(--wb-idea-rgb), 0.15); }
 .wb-level.is-structure { background-color: rgba(var(--wb-structure-rgb), 0.15); }

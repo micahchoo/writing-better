@@ -4,12 +4,13 @@
 // Coaching goes to plugin data keyed by path, the panel lists it and the
 // editor marks its Quotes. The note's text is never written.
 
-import { FileSystemAdapter, MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
+import { FileSystemAdapter, Keymap, MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
 import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import type { Card, Family } from './cards';
 import { coachParagraph } from './coach';
 import type { CoachData, CoachPorts, Stage } from './coach';
 import { withBefore } from './before';
+import { Elsewhere, placeIn } from './elsewhere';
 import { cardFinder } from './finder';
 import { highlightExtension } from './highlight';
 import { anchor, wholeParagraph } from './locate';
@@ -34,7 +35,8 @@ import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
 import { SentText } from './sent-text';
 import type { ToSend } from './sent-text';
-import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, forgetTraces, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, tracesFound, undoRemoval } from './store';
+import type { Rewritten } from './traces';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import { notCoached, notSent, unclearText } from './unclear-text';
@@ -165,6 +167,15 @@ export default class WritingBetterPlugin extends Plugin {
   private created: { file: TFile; at: number }[] = [];
   /** The file whose text is awaited for the panel. */
   private reading: TFile | null = null;
+  /** Where the writer rewrote words for a note of a Family that the followed note has too. */
+  private elsewhere = new Elsewhere({
+    store: () => this.store,
+    read: async (path) => {
+      const file = this.app.vault.getFileByPath(path);
+      return file && this.app.vault.cachedRead(file).catch(() => null);
+    },
+    onFound: () => this.renderPanels(),
+  });
   /** The panel offers to undo a removal made after this. An older one is in the More menu. */
   private offerUndoAfter = Date.now();
 
@@ -197,6 +208,8 @@ export default class WritingBetterPlugin extends Plugin {
       look: () => void this.saved.look(),
       hideTrouble: (path) => this.saved.dismissTrouble(path),
       reveal: (n) => void this.reveal(n),
+      elsewhere: (family) => this.elsewhere.of(family),
+      openRewritten: (r, e) => void this.openRewritten(r, e),
       select: (id) => this.select(id),
       dismiss: (id) => void this.dismiss(id),
       removal: () => this.removal(),
@@ -242,11 +255,13 @@ export default class WritingBetterPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('editor-change', () => this.renderPanels()));
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.renamed(file, old);
+      this.elsewhere.changed();
       void this.restore(file);
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       if (file === this.followed) this.followed = null;
       void this.update(removePath(this.store, file.path, Date.now()));
+      this.elsewhere.changed();
       this.follow();
       void this.followMoves().then(() => this.settle());
     }));
@@ -254,6 +269,7 @@ export default class WritingBetterPlugin extends Plugin {
       if (file === this.closed?.file) this.closed = null;
       if (file === this.reading) this.reading = null;
       if (file === this.followed) this.renderPanels();
+      else this.elsewhere.changed();
       void this.restore(file);
       // Two files that changed names on another computer come as two changed texts.
       if ([...leftBehind(this.store).values()].some((paths) => paths.includes(file.path))) void this.settle();
@@ -273,6 +289,7 @@ export default class WritingBetterPlugin extends Plugin {
       // Before the layout is ready, Obsidian says "create" for every file in the vault.
       this.registerEvent(this.app.vault.on('create', (file) => {
         void this.restore(file);
+        this.elsewhere.changed();
         if (!(file instanceof TFile) || file.extension !== 'md') return;
         this.created = [...this.created.filter((c) => Date.now() - c.at < MOVE_MS), { file, at: Date.now() }];
         void this.followMoves().then(() => this.settle());
@@ -314,6 +331,7 @@ export default class WritingBetterPlugin extends Plugin {
     const damaged = (this.app.loadLocalStorage(DAMAGED) ?? []) as Trouble[];
     for (const t of damaged) if (await disk.exists(t.path)) this.saved.troubles.push(t);
     this.register(() => this.saved.close());
+    this.register(() => this.elsewhere.close());
     this.register(() => this.stop());
     await this.saved.open();
     this.readSettings();
@@ -402,6 +420,7 @@ export default class WritingBetterPlugin extends Plugin {
         await this.update(followMoves(this.store, from, texts));
       }
       await this.update(joinCopies(this.store));
+      await this.update(tracesFound(this.store, this.exists));
     } finally {
       const again = (this.settling as string) === 'again';
       this.settling = 'no';
@@ -1015,6 +1034,8 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   private renderPanels(): void {
+    const cur = this.panels().length ? this.current() : null;
+    if (cur && cur.text !== null) this.elsewhere.want(cur.path, cur.text, cur.coachings.flatMap((c) => c.notes.map((n) => n.family)));
     for (const view of this.panels()) view.render();
     this.sentText?.look();
   }
@@ -1061,6 +1082,27 @@ export default class WritingBetterPlugin extends Plugin {
     });
   }
 
+  /** Go to the paragraph in the other note, as it is there now. */
+  private async openRewritten(r: Rewritten, event: MouseEvent): Promise<void> {
+    const file = this.app.vault.getFileByPath(r.path);
+    if (!file) return void new Notice('That note is no longer there.');
+    const target = Keymap.isModEvent(event);
+    if (target && !this.viewOf(file)) await this.app.workspace.getLeaf(target).openFile(file);
+    const view = await this.openView(file);
+    const text = await this.textOf(file);
+    if (!view || text === null) return void new Notice(NOT_READY);
+    const at = placeIn(r, text);
+    if (!at) return void new Notice('That paragraph has changed since, so the plugin cannot find it for certain.');
+    this.selectIn(view, at);
+  }
+
+  /** The writer wants it forgotten where words were rewritten. */
+  async forgetRewritten(): Promise<void> {
+    await this.update(forgetTraces(this.store));
+    this.elsewhere.clear();
+    this.renderPanels();
+  }
+
   private async revealPart(reading: Whole, part: number): Promise<void> {
     await this.goTo((text) => {
       const from = partsNow(reading.piece.parts, text)[part] ?? null;
@@ -1074,10 +1116,15 @@ export default class WritingBetterPlugin extends Plugin {
     const text = this.followed && await this.textOf(this.followed);
     if (!view || text === null) return;
     const at = find(text);
-    if (!at) return;
+    if (at) this.selectIn(view, at);
+  }
+
+  private selectIn(view: MarkdownView, at: { from: number; to: number }): void {
     const range = { from: view.editor.offsetToPos(at.from), to: view.editor.offsetToPos(at.to) };
     view.editor.setSelection(range.from, range.to);
     view.editor.scrollIntoView(range, true);
+    // Reading view does not follow the editor. It takes a line, also before it has drawn the note.
+    if (view.getMode() === 'preview') view.setEphemeralState({ line: range.from.line });
     this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
   }
 }
