@@ -1,6 +1,6 @@
 // The whole plugin on two computers, with a vault in memory and a sync tool
 // that carries files, not renames. Only what `obsidian` gives is a stand-in.
-import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { NoteStore, StoredNote } from '../src/store';
 
 class TFile {
@@ -16,8 +16,8 @@ class Plugin {
   registerEditorExtension() {}
   addRibbonIcon() {}
   readonly commands = new Map<string, () => void>();
-  addCommand({ id, callback, editorCallback, checkCallback }: { id: string; callback?: () => void; editorCallback?: (editor: unknown) => void; checkCallback?: (checking: boolean) => boolean }) {
-    this.commands.set(id, () => void (callback ?? (editorCallback && (() => editorCallback({}))) ?? (() => checkCallback?.(false)))());
+  addCommand({ id, callback, editorCallback, checkCallback, editorCheckCallback }: { editorCheckCallback?: (checking: boolean, editor: unknown, ctx: unknown) => boolean; id: string; callback?: () => void; editorCallback?: (editor: unknown) => void; checkCallback?: (checking: boolean) => boolean }) {
+    this.commands.set(id, () => void (callback ?? (editorCallback && (() => editorCallback({}))) ?? (editorCheckCallback && (() => editorCheckCallback(false, {}, { file: new TFile('C.md') }))) ?? (() => checkCallback?.(false)))());
   }
   addSettingTab() {}
   registerInterval() {}
@@ -33,7 +33,13 @@ class Plugin {
 class Nothing { constructor(_: unknown, readonly now?: unknown) {} update() {} open() {} look() {} close() {} }
 /** What a server says; a test puts its own here. */
 let answer: (r: { url: string; body?: string }) => Promise<{ status: number; text: string }> = async () => ({ status: 0, text: '' });
-void mock.module('obsidian', () => ({ TFile, TFolder, Plugin, Notice: Nothing, MarkdownView: class {}, ItemView: Nothing, Modal: Nothing, PluginSettingTab: Nothing, Menu: Nothing, setIcon() {}, FileSystemAdapter: class {}, requestUrl: (r: { url: string; body?: string }) => answer(r), editorInfoField: {}, Keymap: { isModEvent: () => false }, Scope: class { register() {} } }));
+/** The notices on the screen. */
+let notices: string[] = [];
+class Shown {
+  constructor(private text: string) { notices.push(text); }
+  hide() { notices = notices.filter((_, i) => i !== notices.indexOf(this.text)); }
+}
+void mock.module('obsidian', () => ({ TFile, TFolder, Plugin, Notice: Shown, MarkdownView: class {}, ItemView: Nothing, Modal: Nothing, PluginSettingTab: Nothing, Menu: Nothing, setIcon() {}, FileSystemAdapter: class {}, requestUrl: (r: { url: string; body?: string }) => answer(r), editorInfoField: {}, Keymap: { isModEvent: () => false }, Scope: class { register() {} } }));
 
 const DIR = '.obsidian/plugins/writing-better';
 const DATA = `${DIR}/data.json`;
@@ -530,6 +536,143 @@ test('coaching sends no comment, of the paragraph or of the one before, and keep
   expect(sent.length).toBe(2);
 });
 
+test('the same sentence stands in one notice, however often it is said', async () => {
+  const { plugin, pc } = await atServer(async () => models('m'));
+  pc.notes.set('N.md', '# x');
+  notices = [];
+  for (let i = 0; i < 3; i++) await plugin.coachWholeNote();
+  expect(notices).toHaveLength(1);
+});
+
+test('own cards: chosen, followed when their note is renamed, sent after each coaching as they are at that moment, and dropped', async () => {
+  const { plugin, pc } = await atServer(async () => models('m'));
+  plugin.settings.model = 'm';
+  pc.notes.set('N.md', `${A}\n\n${B}`);
+  pc.put('C.md', '# No cold\nLet somebody feel it.');
+  await rest();
+  const sent: string[] = [];
+  answer = async (r) => {
+    if (!r.body) return models('m');
+    sent.push(r.body);
+    if (!r.body.includes('"places"')) return reply('sayback');
+    return { status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ places: r.body.includes('very cold') ? [{ card: 'r1', quote: 'very cold', why: 'Nobody feels it.', holds: true }] : [] }) } }] }) };
+  };
+  const all = (await import('../src/paragraphs')).paragraphs(pc.notes.get('N.md') as string);
+  const run = () => plugin.coach(plugin.followed, all.slice(0, 1), pc.notes.get('N.md'), 0);
+  await run();
+  expect([sent.length, plugin.cardsLine()]).toEqual([1, null]);
+  await plugin.setCards('C.md');
+  await rest();
+  expect(plugin.cardsLine()).toMatchObject({ name: '1 card of yours in “C”', isHere: true });
+  await pc.rename('C.md', 'My/Cards.md');
+  expect([plugin.settings.cardsPath, plugin.cardsLine().name]).toEqual(['My/Cards.md', '1 card of yours in “Cards”']);
+  await run();
+  expect([sent.length, sent[1] === sent[0], sent[2]?.includes('Let somebody feel it.')]).toEqual([3, true, true]);
+  expect(store.notesFor(plugin.store, 'N.md')).toMatchObject([{ quote: 'very cold', move: 'Let somebody feel it.', family: 'your card: No cold' }]);
+  // The note went: the coaching goes on, and it says so.
+  pc.put('My/Cards.md', null);
+  await rest();
+  expect(plugin.cardsLine()).toMatchObject({ isHere: false });
+  await run();
+  expect([sent.length, plugin.runState.text]).toEqual([4, '0 notes on 1 paragraph. Not checked against your cards: their note could not be read.']);
+  await plugin.stopCards();
+  expect(plugin.cardsLine()).toBeNull();
+  await run();
+  expect([sent.length, plugin.runState.text]).toEqual([5, '0 notes on 1 paragraph.']);
+});
+
+describe('cards that change in the middle of a run', () => {
+  const at = (i: number) => `In place ${i} the kitchen was “cold” — and nobody had lit the stove… since the day before.`;
+  const text = [1, 2, 3, 4].map(at).join('\r\n\r\n');
+  /** `then` happens when the coach reads the third paragraph, or when the second check is under way. */
+  async function changed(when: 'reading' | 'check', then: (plugin: any, pc: any) => unknown) {
+    const { plugin, pc } = await atServer(async () => models('m'));
+    plugin.settings.model = 'm';
+    for (const [path, words] of [['N.md', text], ['C.md', '# Alpha\nx'], ['D.md', '# Beta\nx']] as const) pc.put(path, words);
+    await rest();
+    await plugin.setCards('C.md');
+    const sent: { card: string; said: string | null }[] = [];
+    let readings = 0;
+    answer = async (r) => {
+      if (!r.body) return models('m');
+      const isCheck = r.body.includes('"places"');
+      if (!isCheck) readings++;
+      else sent.push({ card: /Alpha|Beta|Gamma/.exec(r.body)?.[0] ?? '', said: plugin.cardsLine() && `${plugin.cardsLine().name} ${plugin.cardsLine().line}` });
+      if (when === 'reading' ? !isCheck && readings === 3 : isCheck && sent.length === 2) await then(plugin, pc);
+      return isCheck ? { status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '{"places":[]}' } }] }) } : reply('sayback');
+    };
+    const all = (await import('../src/paragraphs')).paragraphs(text);
+    await plugin.coach(plugin.followed, all, text, 0);
+    return { plugin, cards: sent.map((s) => s.card), sent, codes: plugin.store.byPath['N.md'].map((c: any) => c.cards !== undefined), says: plugin.runState.text as string };
+  }
+  test('stopped: no more of them leaves, and the last line says how many paragraphs were not checked', async () => {
+    for (const when of ['reading', 'check'] as const) for (const stop of [(p: any) => p.stopCards(), async (p: any) => { p.settings.cardsPath = ''; }]) {
+      const r = await changed(when, stop);
+      expect([r.cards, r.codes, r.says]).toEqual([['Alpha', 'Alpha'], [true, true, false, false], '0 notes on 4 paragraphs. 2 paragraphs not checked against your cards: they were not in use then.']);
+    }
+  });
+  test('stopped while their note is read: they do not leave', async () => {
+    const r = await changed('reading', (p) => {
+      const { vault } = p.app;
+      const read = vault.read.bind(vault);
+      vault.read = async (f: any) => {
+        const words = await read(f);
+        if (f.path === 'C.md') await p.stopCards();
+        return words;
+      };
+    });
+    expect(r.cards).toEqual(['Alpha', 'Alpha']);
+  });
+  test('another note chosen: its cards go, and the code of each Coaching is that of the cards that went', async () => {
+    const r = await changed('reading', (p) => p.setCards('D.md'));
+    expect(r.cards).toEqual(['Alpha', 'Alpha', 'Beta', 'Beta']);
+    expect(r.sent[2]?.said).toContain('“D”');
+    expect(new Set(r.plugin.store.byPath['N.md'].map((c: any) => c.cards)).size).toBe(2);
+    expect(r.says).toBe('0 notes on 4 paragraphs. Your cards changed during this run, so 2 paragraphs were checked against older ones.');
+  });
+  test('their note deleted: nothing more goes, as the panel says', async () => {
+    const r = await changed('reading', (_, pc) => pc.put('C.md', null));
+    expect([r.cards, r.plugin.cardsLine().isHere, r.says]).toEqual([['Alpha', 'Alpha'], false, '0 notes on 4 paragraphs. 2 paragraphs not checked against your cards: their note could not be read.']);
+  });
+  test('a card more: the panel says so before it goes', async () => {
+    const r = await changed('reading', (_, pc) => pc.notes.set('C.md', '# Gamma\nx\n# Beta\ny'));
+    expect(r.cards).toEqual(['Alpha', 'Alpha', 'Gamma', 'Gamma']);
+    expect(r.sent.map((s) => s.said?.slice(0, 7))).toEqual(['1 card ', '1 card ', '2 cards', '2 cards']);
+  });
+});
+
+test('"I disagree" sends the sentence that the card shows, also when the first place was rewritten', async () => {
+  const { plugin } = await atServer(async () => models('m'));
+  const P1 = 'The kitchen was “cold” — and dark… Some boats lay there. ठंड थी, and a bit of rain fell on them.';
+  const quotes = ['was “cold”', 'Some boats', 'a bit of rain'];
+  const [first, ...others] = quotes.map((quote, i) => ({ quote, why: `Why ${i}.` }));
+  const note = { id: 'n', paragraph: P1, at: 1, source: 'own', quote: first?.quote ?? '', diagnosis: 'Why 0.', move: 'Say how many.', check: '', claim: 'c', family: 'your card: x', level: 'line', offered: [], also: others };
+  const { groupsFor } = await import('../src/marks');
+  const c = { id: 'c', paragraph: P1, sayback: '', job: '', at: 1, notes: [note] };
+  let doc = P1;
+  for (const [i, now] of [[0, 'had “ice”'], [1, 'Nine boats'], [2, 'rain']] as const) {
+    const lead = groupsFor([c as never], doc)[0]?.notes[0]?.places?.[0];
+    const { asked } = plugin.askedOf(note, doc);
+    expect([asked.quote, asked.diagnosis.startsWith(`Why ${i}.`)]).toEqual([quotes[i], true]);
+    expect([lead?.quote, lead?.why]).toEqual([quotes[i], `Why ${i}.`]);
+    doc = doc.replace(quotes[i] ?? '', now);
+  }
+  expect(typeof plugin.askedOf(note, doc)).toBe('string');
+});
+
+test('the note with the own cards is known on the other computer, and a change of the server there does not undo it', async () => {
+  const [a, b] = await two({ 'C.md': '# x', 'N.md': A });
+  await a.plugin.setCards('C.md');
+  b.plugin.settings.model = 'other';
+  await b.plugin.saveSettings();
+  for (let i = 0; i < 2; i++) { await syncPlugin(a, b); await syncPlugin(b, a); }
+  for (const pc of [a, b]) expect([pc.plugin.settings.cardsPath, pc.plugin.settings.model]).toEqual(['C.md', 'other']);
+  await a.rename('C.md', 'D.md');
+  await syncNotes(a, b);
+  await syncPlugin(a, b);
+  expect(b.plugin.cardsLine()).toMatchObject({ name: '1 card of yours in “D”' });
+});
+
 test('"Coach this note" does each paragraph that is not hidden, and says how many it did not do, and why', async () => {
   const { plugin, pc } = await atServer(async () => models('m'));
   plugin.settings.model = 'm';
@@ -822,13 +965,14 @@ test('one press that went from the panel to the note does not type there', async
   expect(strike(plugin, 'a', inNote)).toBe(true);
 });
 
-for (const id of ['coach-paragraph', 'coach-note', 'read-piece', 'next-note', 'previous-note', 'stop', 'undo-removal', 'open-panel']) {
+for (const id of ['coach-paragraph', 'coach-note', 'read-piece', 'next-note', 'previous-note', 'stop', 'undo-removal', 'open-panel', 'use-cards', 'stop-cards']) {
   test(`the press that ran the command ${id} does not type in the note`, async () => {
     const pc = await new PC().open();
     const { plugin } = pc;
     if (id === 'undo-removal') plugin.removal = () => ({});
+    if (id === 'stop-cards') plugin.settings.cardsPath = 'C.md';
     if (id === 'stop') plugin.runState = { ...plugin.runState, running: true };
-    for (const act of ['coachAtCursor', 'coachWholeNote', 'readWholePiece', 'step', 'undo', 'stop', 'openPanel']) plugin[act] = async () => {};
+    for (const act of ['coachAtCursor', 'coachWholeNote', 'readWholePiece', 'step', 'undo', 'stop', 'openPanel', 'useCards', 'stopCards']) plugin[act] = async () => {};
     // Obsidian runs a hotkey, or a line of its palette, before the plugin hears the key.
     plugin.commands.get(id)();
     strike(plugin, 'Enter', inNote);

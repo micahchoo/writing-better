@@ -3,7 +3,9 @@
 // No import from "obsidian" or CodeMirror, so it runs under a test.
 
 import type { Level } from './cards';
-import { anchor, currentParagraph, wholeParagraph } from './locate';
+import type { CardPlace } from './own-cards';
+import { anchor, anchorsOf, currentParagraph, wholeParagraph } from './locate';
+import type { Span } from './locate';
 import { asideNotes, noteState } from './store';
 import type { Coaching, NoteState, PieceRecord, StoredNote } from './store';
 
@@ -15,6 +17,25 @@ export interface Mark {
   diagnosis: string;
   move: string;
   active: boolean;
+}
+
+export interface ShownPlace extends CardPlace {
+  at: Span | null;
+  /** Its number in the note. */
+  nth: number;
+}
+
+/**
+ * The places of a note as its card shows them. The first that still stands
+ * leads: its words and its sentence are the ones at the top, and the ones that
+ * the writer can disagree with.
+ */
+export function placesShown(note: StoredNote, doc: string): [ShownPlace, ...ShownPlace[]] {
+  const ats = anchorsOf(note, doc);
+  const first = { quote: note.quote, why: note.diagnosis, at: ats[0] ?? null, nth: 0 };
+  const all = [first, ...(note.also ?? []).map((p, i) => ({ ...p, at: ats[i + 1] ?? null, nth: i + 1 }))];
+  const lead = all.find((p) => p.at) ?? first;
+  return [lead, ...all.filter((p) => p !== lead)];
 }
 
 export interface Badge {
@@ -33,10 +54,9 @@ export function marksFor(coachings: Coaching[], doc: string, active: string | nu
     let count = 0;
     for (const n of c.notes) {
       if (isOff(n.id)) continue;
-      const at = anchor(n, doc);
-      if (!at) continue;
-      count++;
-      marks.push({ id: n.id, ...at, level: n.level, diagnosis: n.diagnosis, move: n.move, active: n.id === active });
+      const places = placesShown(n, doc);
+      if (places[0].at) count++;
+      for (const { at, why } of places) if (at) marks.push({ id: n.id, ...at, level: n.level, diagnosis: why, move: n.move, active: n.id === active });
     }
     const home = currentParagraph(doc, c.paragraph);
     // Two computers can each have coached one paragraph.
@@ -48,6 +68,16 @@ export function marksFor(coachings: Coaching[], doc: string, active: string | nu
   marks.sort((a, b) => a.from - b.from);
   badges.sort((a, b) => a.from - b.from);
   return { marks, badges };
+}
+
+/** Each mark on this letter, and how far just these marks go: the coach and a card can speak of the same words. */
+export function marksAt<T extends { from: number; to: number }>(marks: T[], pos: number): { marks: T[]; from: number; to: number } | null {
+  const holding = (at: number) => marks.filter((m) => m.from <= at && at < m.to);
+  const at = holding(pos).length ? pos : pos - 1;
+  const here = holding(at);
+  if (!here.length) return null;
+  const edges = marks.flatMap((m) => [m.from, m.to]);
+  return { marks: here, from: Math.max(...edges.filter((e) => e <= at)), to: Math.min(...edges.filter((e) => e > at)) };
 }
 
 /** The mark after (1) or before (-1) the cursor, wrapping at either end. */
@@ -86,7 +116,7 @@ export interface Group {
   /** Its paragraph does not read as it did when it was coached. */
   isChanged: boolean;
   /** `isOff`: the note was withdrawn. It keeps its place, for the writer is reading there. */
-  notes: { note: StoredNote; state: NoteState; isOff?: true }[];
+  notes: { note: StoredNote; state: NoteState; isOff?: true; /** For a note with more places than one. */ places?: ShownPlace[] }[];
   /** What else the reader noticed, in the same order. */
   asides: { note: StoredNote; state: NoteState }[];
 }
@@ -102,7 +132,7 @@ export function groupsFor(coachings: Coaching[], doc: string, isOff: (id: string
       .sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at)
       .map(({ note, state }) => ({ note, state }));
     const now = wholeParagraph(doc, coaching.paragraph);
-    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes).map((n) => (isOff(n.note.id) ? { ...n, isOff: true as const } : n)), asides: inOrder(asideNotes(coaching)) };
+    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes).map((n) => ({ ...n, ...(isOff(n.note.id) ? { isOff: true as const } : {}), ...(n.note.also ? { places: placesShown(n.note, doc) } : {}) })), asides: inOrder(asideNotes(coaching)) };
   });
   return groups.sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
 }

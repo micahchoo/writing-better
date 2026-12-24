@@ -10,6 +10,7 @@ Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: t
 mock.module('obsidian', () => ({
   Notice: class {
     constructor(public message: string) {}
+    hide() {}
   },
   Plugin: class {},
   PluginSettingTab: class { update() {} },

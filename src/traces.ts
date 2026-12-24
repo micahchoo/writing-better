@@ -120,14 +120,20 @@ export class Looked {
 }
 
 /** The paragraph in which the writer rewrote what this note is about; null if they did not, or if it is not sure. */
-const rewrittenIn = (look: Looked, c: Coaching, n: StoredNote): Paragraph | null =>
-  c.isAlone && n.paragraph === c.paragraph ? look.reworded(n.quote, c.paragraph) : null;
+function rewrittenIn(look: Looked, c: Coaching, n: StoredNote): { p: Paragraph; quote: string } | null {
+  if (!c.isAlone || n.paragraph !== c.paragraph) return null;
+  for (const { quote } of [n, ...(n.also ?? [])]) {
+    const p = look.reworded(quote, c.paragraph);
+    if (p) return { p, quote };
+  }
+  return null;
+}
 
 /** For the Outcome of a note that goes now. */
 export function traceOf(path: string, after: string | undefined, look: Looked, c: Coaching, n: StoredNote): Trace | null {
-  const p = rewrittenIn(look, c, n);
-  const rows = p && look.codesOf(p);
-  return rows ? { path, ...(after === undefined ? {} : { after }), made: n.at, rows, quote: codeOfWords(n.quote, codeOf) } : null;
+  const found = rewrittenIn(look, c, n);
+  const rows = found && look.codesOf(found.p);
+  return rows ? { path, ...(after === undefined ? {} : { after }), made: n.at, rows, quote: codeOfWords(found.quote, codeOf) } : null;
 }
 
 export const isTrace = (v: unknown): v is Trace => {
@@ -179,7 +185,7 @@ export function evidenceIn(store: NoteStore): Map<string, Evidence[]> {
     } });
   }
   for (const [path, all] of Object.entries(store.byPath)) {
-    for (const c of all) if (c.isAlone) for (const n of c.notes) if (!isWithdrawn(store, n.id)) add(n.family, { path, after: c.after, made: n.at, find: (look) => rewrittenIn(look, c, n) });
+    for (const c of all) if (c.isAlone) for (const n of c.notes) if (!isWithdrawn(store, n.id)) add(n.family, { path, after: c.after, made: n.at, find: (look) => rewrittenIn(look, c, n)?.p ?? null });
   }
   for (const list of families.values()) list.sort((a, b) => b.made - a.made);
   known.set(store.outcomes, { byPath: store.byPath, gone: store.gone, objections: store.objections, families });

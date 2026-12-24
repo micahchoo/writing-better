@@ -7,9 +7,10 @@
 // the API key (no control masks its input), the old download and the button
 // that forgets (buttons).
 
-import { Notice, PluginSettingTab } from 'obsidian';
+import { PluginSettingTab } from 'obsidian';
 import type { App, Plugin, Setting, SettingDefinitionItem } from 'obsidian';
 import { pressOnce } from './held-key';
+import { notify } from './notices';
 import { oldDownloadText } from './old-download';
 import type { OldDownload } from './old-download';
 
@@ -19,12 +20,15 @@ export interface WritingBetterSettings {
   model: string;
   /** Kept in Obsidian's secret storage, never in plugin data. */
   apiKey: string;
+  /** The note with the writer's own craft cards; empty for none. */
+  cardsPath: string;
 }
 
 export const DEFAULT_SETTINGS: WritingBetterSettings = {
   baseUrl: 'http://127.0.0.1:11434/v1',
   model: 'gemma3:4b',
   apiKey: '',
+  cardsPath: '',
 };
 
 export interface SettingsHost extends Plugin {
@@ -35,6 +39,7 @@ export interface SettingsHost extends Plugin {
   oldFolder(): string;
   openOld(): void;
   forgetRewritten(): Promise<void>;
+  stopCards(): Promise<void>;
 }
 
 /** A question cannot be read in less. */
@@ -55,7 +60,7 @@ export class WritingBetterSettingTab extends PluginSettingTab {
         items: [
           {
             name: 'Server address',
-            desc: 'A server with an OpenAI-compatible API, such as Ollama or llama.cpp. The paragraph you ask about, the one before it and the title are sent to this server, without comments. “Read the whole piece” sends the text of the whole note; the panel shows it to you first.',
+            desc: 'A server with an OpenAI-compatible API, such as Ollama or llama.cpp. The paragraph you ask about, the one before it and the title are sent to this server, without comments. If you use craft cards of your own, they go with each paragraph. “Read the whole piece” sends the text of the whole note; the panel shows it to you first.',
             aliases: ['url', 'ollama', 'openai', 'endpoint'],
             control: {
               type: 'text',
@@ -77,6 +82,23 @@ export class WritingBetterSettingTab extends PluginSettingTab {
               setting.addText((t) => {
                 t.inputEl.type = 'password';
                 t.setPlaceholder('None').setValue(this.host.settings.apiKey).onChange((v) => void this.setControlValue('apiKey', v));
+              });
+            },
+          },
+        ],
+      },
+      {
+        type: 'group',
+        heading: 'Your craft cards',
+        items: [
+          {
+            name: 'Cards of your own',
+            desc: this.host.settings.cardsPath ? `In use: ${this.host.settings.cardsPath}` : `Rules for your own work, such as “No weather that nobody feels”. Write them in a note: a heading for each card, and under it when it applies and what to do. Then open that note and run the command “Use this note for my craft cards”.`,
+            aliases: ['rules', 'style', 'checklist', 'custom'],
+            render: (setting: Setting) => {
+              if (this.host.settings.cardsPath) setting.addButton((b) => {
+                pressOnce(b.buttonEl);
+                b.setButtonText('Stop using them').onClick(() => void this.host.stopCards());
               });
             },
           },
@@ -108,7 +130,7 @@ export class WritingBetterSettingTab extends PluginSettingTab {
                   if (Date.now() - askedAt < READ_MS) return;
                   ask(false);
                   await this.host.forgetRewritten();
-                  new Notice('Forgotten. Only notes made from now on count again.');
+                  notify('Forgotten. Only notes made from now on count again.');
                 });
               });
             },

@@ -21,6 +21,8 @@ export interface Span {
 
 interface Anchored {
   quote: string;
+  /** More words of the paragraph that the note is about, in places of their own. */
+  also?: { quote: string }[];
   paragraph: string;
 }
 
@@ -86,7 +88,7 @@ class Located {
   private became = new Map<string, Place | null>();
   private wholes = new Map<string, Place | null>();
   private shared = new Map<string, Uint32Array>();
-  private spans = new WeakMap<Anchored, Span | null>();
+  private spans = new WeakMap<Anchored, (Span | null)[]>();
   private split: { paragraphs: Paragraph[]; sizes: number[]; holding: Map<string, number[]> } | null = null;
   readonly words = new Map<string, Set<string>>();
   private bodyFrom: number | undefined;
@@ -238,16 +240,16 @@ class Located {
     return best && { text: best.text, from: best.from };
   }
 
-  quote(note: Anchored): Span | null {
-    let span = this.spans.get(note);
-    if (span === undefined) {
-      span = this.findQuote(note);
-      this.spans.set(note, span);
+  quotes(note: Anchored): (Span | null)[] {
+    let spans = this.spans.get(note);
+    if (spans === undefined) {
+      spans = [note, ...(note.also ?? [])].map(({ quote }) => this.findQuote(quote, note.paragraph));
+      this.spans.set(note, spans);
     }
-    return span;
+    return spans;
   }
 
-  private findQuote({ quote, paragraph }: Anchored): Span | null {
+  private findQuote(quote: string, paragraph: string): Span | null {
     const home = this.home(paragraph);
     const inside = home >= 0 ? paragraph.indexOf(quote) : -1;
     if (inside >= 0) return { from: home + inside, to: home + inside + quote.length };
@@ -294,12 +296,15 @@ function located(doc: string): Located {
 }
 
 /**
- * Where the note's Quote is in `doc` now. Inside its original paragraph if
- * that paragraph is still there, or inside the paragraph it became; otherwise
- * anywhere, if it occurs once, or in the piece that was split off from its
- * paragraph.
+ * Where the note's Quote is in `doc` now, and after it each of its other
+ * places. Inside its original paragraph if that paragraph is still there, or
+ * inside the paragraph it became; otherwise anywhere, if it occurs once, or in
+ * the piece that was split off from its paragraph.
  */
-export const anchor = (note: Anchored, doc: string): Span | null => located(doc).quote(note);
+export const anchorsOf = (note: Anchored, doc: string): (Span | null)[] => located(doc).quotes(note);
+
+/** The first of them that still stands: a note is open as long as one does. */
+export const anchor = (note: Anchored, doc: string): Span | null => anchorsOf(note, doc).find((at) => at !== null) ?? null;
 
 /**
  * The paragraph of `doc` that a coached paragraph became: itself if it is

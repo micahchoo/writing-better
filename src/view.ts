@@ -18,16 +18,20 @@ import { KindOfNote } from './kind-of-note';
 import { modelNote } from './llm';
 import { wholeParagraph } from './locate';
 import { groupStatus, groupsFor, wholesFor } from './marks';
-import type { Group, Whole } from './marks';
+import type { Group, ShownPlace, Whole } from './marks';
 import { coachingKey } from './merge';
 import { rootOf } from './objection';
 import { changeIn } from './outline';
+import { cardOfKind } from './own-cards';
+import type { OwnCards } from './own-cards';
 import { describeSkipped, partsNow } from './piece';
-import { asideNotes, describeDone, describeRemoval, describeReturn, donePart } from './store';
-import type { Coaching, Removal, StoredNote } from './store';
+import { asideNotes, describeDone, describeRemoval, describeReturn, donePart, shorten } from './store';
+import type { Coaching, NoteState, Removal, StoredNote } from './store';
 import type { Rewritten } from './traces';
 
 export const VIEW_TYPE = 'writing-better-notes';
+/** This many headings that are no cards are named, so that the notes stay on the screen. */
+const LEFT_NAMED = 3;
 
 export interface RunState {
   running: boolean;
@@ -46,6 +50,16 @@ export interface PieceOffer {
   line: string;
   /** Names the prose as it is now. */
   mark: string;
+}
+
+/** The note with the writer's own cards. */
+export interface CardsLine {
+  /** The name of the button that opens it. */
+  name: string;
+  line: string;
+  isHere: boolean;
+  /** The ones that are not used. */
+  left: OwnCards['left'];
 }
 
 /** A row above the notes: something missing before coaching can work, or a file that needs the writer. */
@@ -71,6 +85,10 @@ export interface PanelHost {
   /** Null while the note is read or opened. */
   pieceOffer(): PieceOffer | null;
   readPiece(): void;
+  /** Null when the writer uses no cards of their own. */
+  cards(): CardsLine | null;
+  openCards(): void;
+  stopCards(): void;
   /** Show all the text that `readPiece` would send. */
   showSent(): void;
   dismissReading(key: string): void;
@@ -88,7 +106,8 @@ export interface PanelHost {
   /** Try the files of the saved notes again. */
   look(): void;
   hideTrouble(path: string): void;
-  reveal(note: StoredNote): void;
+  /** `place`: which of its places; without it the first that stands. */
+  reveal(note: StoredNote, place?: number): void;
   /** Other notes in which the writer rewrote words for a note of this Family. */
   elsewhere(family: string): Rewritten[];
   openRewritten(r: Rewritten, event: MouseEvent): void;
@@ -125,7 +144,7 @@ interface Drawn {
 }
 
 /** What can have the focus in a card or a group, and has it again when that is drawn anew. */
-const HOLDS_FOCUS = ['.wb-note-check summary', '.wb-elsewhere-button', '.wb-elsewhere-place', '.wb-note-quote', '.wb-dismiss', '.wb-asides-button', '.wb-fold', '.wb-again'];
+const HOLDS_FOCUS = ['.wb-note-check summary', '.wb-elsewhere-button', '.wb-elsewhere-place', '.wb-note-place', '.wb-note-quote', '.wb-dismiss', '.wb-asides-button', '.wb-fold', '.wb-again'];
 
 const LEVEL_LABEL: Record<Level, string> = { idea: 'Idea', structure: 'Structure', line: 'Line' };
 
@@ -169,6 +188,9 @@ export class NotesView extends ItemView {
   private undoEl: HTMLElement | null = null;
   private undoText: HTMLElement | null = null;
   private setupEl: HTMLElement | null = null;
+  private cardsEl: HTMLElement | null = null;
+  /** The writer asked for the name of each heading that is not used. */
+  private isAllLeft = false;
   private pieceEl: HTMLElement | null = null;
   private pieceButton: HTMLButtonElement | null = null;
   private pieceLine: HTMLElement | null = null;
@@ -229,6 +251,18 @@ export class NotesView extends ItemView {
     hide.addEventListener('click', () => this.host.hideUndo());
 
     this.setupEl = root.createDiv({ cls: 'wb-setup' });
+    this.cardsEl = root.createDiv({ cls: 'wb-cards is-hidden' });
+    this.cardsEl.createEl('button', { cls: 'wb-cards-open' }).addEventListener('click', () => this.host.openCards());
+    this.cardsEl.createDiv({ cls: 'wb-piece-line' });
+    this.cardsEl.createDiv({ cls: 'wb-piece-line' });
+    this.cardsEl.createEl('button', { cls: 'wb-cards-all' }).addEventListener('click', () => {
+      this.isAllLeft = !this.isAllLeft;
+      this.renderCards();
+    });
+    this.cardsEl.createEl('button', { cls: 'wb-cards-stop', text: 'Stop using these cards' }).addEventListener('click', () => {
+      this.host.stopCards();
+      this.contentEl.focus({ preventScroll: true });
+    });
     this.pieceEl = root.createDiv({ cls: 'wb-piece' });
     this.pieceButton = this.pieceEl.createEl('button', { text: 'Read the whole piece' });
     this.pieceButton.addEventListener('click', () => this.host.readPiece());
@@ -257,6 +291,7 @@ export class NotesView extends ItemView {
     const cur = this.host.current();
     this.nameEl?.setText(cur?.basename ?? '');
     this.renderSetup();
+    this.renderCards();
     const offer = this.host.pieceOffer();
     this.renderPiece(offer, cur?.coachings.some((c) => c.piece) ?? false);
     this.renderList(cur, offer?.mark ?? '');
@@ -265,6 +300,28 @@ export class NotesView extends ItemView {
     this.renderUndo();
     this.markActive(this.host.active());
     this.markHere(this.here);
+  }
+
+  /** The cards of the writer go with each paragraph, so it says that before. */
+  private renderCards(): void {
+    const el = this.cardsEl;
+    const cards = this.host.cards();
+    el?.toggleClass('is-hidden', !cards);
+    if (!el || !cards) return;
+    const [open, line, left, all, stop] = Array.from(el.children) as HTMLElement[];
+    if (open?.getText() !== cards.name) open?.setText(cards.name);
+    open?.toggleClass('is-hidden', !cards.isHere);
+    if (line?.getText() !== cards.line) line?.setText(cards.line);
+    const more = cards.left.length - LEFT_NAMED;
+    const isAll = more > 0 && this.isAllLeft;
+    const said = !cards.left.length ? '' : isAll ? `Not used: ${cards.left.map((l) => `“${l.name}”, because ${l.why}`).join('; ')}.`
+      : `Not used: ${cards.left.slice(0, LEFT_NAMED).map((l) => `“${shorten(l.name)}”, because ${l.why}`).join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
+    if (left?.getText() !== said) left?.setText(said);
+    left?.toggleClass('is-hidden', !said);
+    const press = isAll ? `Name only ${LEFT_NAMED}` : `Name all ${cards.left.length}`;
+    if (all?.getText() !== press) all?.setText(press);
+    all?.toggleClass('is-hidden', more <= 0);
+    stop?.toggleClass('is-hidden', cards.isHere);
   }
 
   /** What would be sent stands beside the button before it is pressed. */
@@ -419,7 +476,7 @@ export class NotesView extends ItemView {
         const isHere = partsNow(w.piece.parts, cur?.text ?? '').map((at) => at !== null);
         return { id: coachingKey(w), key: JSON.stringify([isChanged, isHere]), draw: () => ({ el: this.drawWhole(w, isChanged, isHere), kinds: [], boxes: [] }) };
       }),
-      ...groups.map((g) => ({ id: coachingKey(g.coaching), key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.coaching.unshown, g.notes.map((n) => [n.note.id, n.state, n.isOff]), g.asides.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
+      ...groups.map((g) => ({ id: coachingKey(g.coaching), key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.coaching.unshown, g.notes.map((n) => [n.note.id, n.state, n.isOff, n.places?.map((p) => [p.nth, p.at !== null])]), g.asides.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
     ];
     // Above what is said of the same paragraph now: there the writer was typing.
     for (const n of left) {
@@ -565,8 +622,8 @@ export class NotesView extends ItemView {
     const body = group.createDiv({ cls: 'wb-group-body' });
     const kinds: Drawn['kinds'] = [];
     const boxes: Argument[] = [];
-    for (const { note: n, state, isOff } of g.notes) {
-      const { card, kind } = this.drawNote(body, n, state, false, isOff);
+    for (const { note: n, state, isOff, places } of g.notes) {
+      const { card, kind } = this.drawNote(body, n, state, false, isOff, places);
       if (kind) kinds.push([n.family, kind]);
       const box = this.boxFor(n);
       box.moveTo(card);
@@ -659,15 +716,17 @@ export class NotesView extends ItemView {
     }
   }
 
-  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone', isMainAside = false, isOff = false): { card: HTMLElement; kind: KindOfNote | null } {
+  private drawNote(parent: HTMLElement, n: StoredNote, state: NoteState, isMainAside = false, isOff = false, [first, ...others]: ShownPlace[] = []): { card: HTMLElement; kind: KindOfNote | null } {
     const card = parent.createDiv({ cls: `wb-note is-${state === 'open' ? 'open' : 'done'}`, attr: { tabindex: '0' } });
     card.dataset.note = n.id;
     card.toggleClass('is-off', isOff);
     card.addEventListener('focus', () => this.host.select(n.id));
 
     const head = card.createDiv({ cls: 'wb-note-head' });
-    const quote = head.createEl(state === 'open' ? 'a' : 'span', { cls: 'wb-note-quote', text: `“${n.quote}”`, attr: { title: n.quote } });
-    if (state === 'open') quote.addEventListener('click', () => this.host.reveal(n));
+    const { quote: words, why: says, nth } = first ?? { quote: n.quote, why: n.diagnosis, nth: 0 };
+    const isHere = state === 'open';
+    const quote = head.createEl(isHere ? 'a' : 'span', { cls: 'wb-note-quote', text: `“${words}”`, attr: { title: words } });
+    if (isHere) quote.addEventListener('click', () => this.host.reveal(n, nth));
     const x = head.createEl('button', { cls: 'wb-dismiss clickable-icon', attr: { 'aria-label': isOff ? 'Remove this note' : state === 'open' ? 'Dismiss this note' : 'Clear this note' } });
     setIcon(x, 'x');
     x.addEventListener('click', (e) => {
@@ -679,11 +738,13 @@ export class NotesView extends ItemView {
       const done = card.createDiv({ cls: 'wb-note-done' });
       setIcon(done.createSpan({ cls: 'wb-note-done-icon' }), 'check');
       done.createSpan({ text: state === 'rewritten' ? 'Rewritten' : 'The paragraph is gone' });
-      card.createDiv({ cls: 'wb-note-move', text: n.move || n.diagnosis });
+      card.createDiv({ cls: 'wb-note-move', text: n.move || says });
+      this.drawAlso(card, n, state, others);
       return { card, kind: null };
     }
-    card.createDiv({ cls: 'wb-note-diagnosis', text: n.diagnosis });
+    if (says) card.createDiv({ cls: 'wb-note-diagnosis', text: says });
     if (n.move) card.createDiv({ cls: 'wb-note-move', text: n.move });
+    this.drawAlso(card, n, state, others);
     if (isMainAside) card.createDiv({ cls: 'wb-note-diagnosis', text: 'This is a main problem to the reader, but the model wrote no usable note on it.' });
     if (n.check) {
       const check = card.createEl('details', { cls: 'wb-note-check' });
@@ -696,8 +757,9 @@ export class NotesView extends ItemView {
       });
     }
     const foot = card.createDiv({ cls: 'wb-note-foot' });
-    foot.createSpan({ cls: `wb-level is-${n.level}`, text: LEVEL_LABEL[n.level] });
-    const kind = new KindOfNote(card, foot, this.host.familyName(n.family), {
+    const own = cardOfKind(n.family);
+    foot.createSpan({ cls: `wb-level is-${n.level}`, text: own === null ? LEVEL_LABEL[n.level] : 'Your card' });
+    const kind = new KindOfNote(card, foot, own ?? this.host.familyName(n.family), {
       open: (r, e) => this.host.openRewritten(r, e),
       isAsked: () => this.askedElsewhere.has(n.id),
       ask: (isAsked) => {
@@ -706,6 +768,22 @@ export class NotesView extends ItemView {
       },
     });
     return { card, kind };
+  }
+
+  /** The other places that a card of the writer is about. What the model said of each stands at its mark in the text. */
+  private drawAlso(card: HTMLElement, n: StoredNote, state: NoteState, others: ShownPlace[]): void {
+    if (!others.length) return;
+    card.createDiv({ cls: 'wb-note-also', text: 'Also at:' });
+    for (const { quote, why, at, nth } of others) {
+      const words = `“${quote}”`;
+      if (!at) {
+        card.createDiv({ cls: 'wb-note-place', text: state === 'open' ? `Rewritten: ${words}` : words });
+        continue;
+      }
+      const place = card.createEl('button', { cls: 'wb-note-place', text: words, attr: why ? { title: why } : {} });
+      place.dataset.path = String(nth);
+      place.addEventListener('click', () => this.host.reveal(n, nth));
+    }
   }
 
   private notes(): HTMLElement[] {

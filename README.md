@@ -12,6 +12,7 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Shows both lines after an edit.** Coach a paragraph again after you changed it, and the panel shows what a reader took from it before the edit, below what a reader takes now.
 - **Shows what each part tells a reader, if you ask.** One short line for each part of the whole note, so that you can compare it with what you meant.
 - **Lets you say why a note is wrong.** The model reads the text again, and keeps the note or takes it back. You see its reason and the words that it points at.
+- **Checks your own rules, if you write some.** Write craft cards of your own in a note, and each paragraph that you coach is checked against them too.
 - **Leads you back to your own edits.** If you rewrote words for the same kind of note in at least two other files, a line on the note leads there.
 - **Says how much it left out.** If the reader noticed more than the notes tell you, one line below them says how many things. Choose the line to see them. Nothing is sent for that.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
@@ -127,6 +128,45 @@ The plugin shows the reason so that you can check it, and you decide.
 
 You cannot answer the other things that the reader noticed, or the lines on what each part tells a reader. You can dismiss them.
 
+## Use craft cards of your own
+
+You know things about your work that no bank of cards can know: that you write "suddenly" too often, or that your narrator never explains. You can write such rules down as cards, and the coach checks each paragraph against them.
+
+1. Make a note. Write a heading for each card, and under it when the card applies and what to do:
+
+   ```markdown
+   # My cards
+
+   ## No weather that nobody feels
+   Rain or cold only if somebody gets wet or freezes from it.
+
+   ## Cut "suddenly"
+   Make the turn itself quick.
+   ```
+
+2. Open the note and run **Use this note for my craft cards** from the command palette.
+3. Coach as before.
+
+If words of a paragraph go against a card, the paragraph gets a note with these words, one sentence of the model on why, and the text of your card as the edit to try. The label **Your card** and the name of the card stand below it. If the paragraph goes against one card at more places than one, you get one note: it names the other places below **Also at:**. Click a place to go to its words. Each place is marked in your text, and the hover card on the mark gives the model's sentence for that place. If the coach speaks of the same words, the hover card shows both. When you have rewritten the first place, the next one goes to the top of the note, with its sentence. The note is open until you have rewritten all of them. You can dismiss such a note, say why it is wrong, and see where you rewrote for the same card, as with every note.
+
+- **What is sent.** For each paragraph that you coach, one more request goes to your server: your cards, the paragraph, the paragraph before it and the title. The panel says so as long as cards are in use. The other requests stay the same. Without cards, nothing more is sent.
+- **Your note is only read.** The plugin does not write in it. It reads it again for each paragraph, just before the cards go. So if you change your cards or stop using them during a run, that counts at once, and the last line says how many paragraphs were not checked, or were checked against older cards. After a change, **Coach this note** coaches each paragraph again.
+- **Which headings count.** A heading that starts with `#` at the start of its line. One that is underlined with `===` or `---`, or that stands in a quote, a callout or a list, does not count, and the panel does not name it. A heading with smaller headings under it is a title and not a card. Comments are not sent.
+- **How many.** At most 12 cards, each with at most 300 letters, the name included. All cards together must also leave room for your paragraph in a context of 4096 tokens. In English, 12 long cards fit. In Hindi, Arabic or Chinese a letter can cost a whole token, so about 1,000 letters fit in all: three long cards, or twelve short ones of about 70 letters. The panel names the first three that are not used, and why, and counts the others. **Name all** shows every one. No card is cut short.
+- **If the check fails,** the notes of the coach stay, and the panel says that the paragraph was not checked against your cards.
+- **If you rename or move the note** in Obsidian, the plugin follows it. If the note is not there, the panel says so, and coaching goes on without the cards.
+- **To stop,** run **Stop using my craft cards**, or use the button in the settings. Notes that came from a card stay.
+
+**How we measured it.** We measured three times, in English, with invented writers. The answers came from a small Claude model, not from a model that runs on your computer, so yours can do worse. Other Claude models judged them. Before each test we wrote down limits that it had to keep. The first two tests failed.
+
+- **First test, failed.** The model found 22 and 23 of 25 places that went against a card. But about a quarter of its notes were about places that we had not listed. We had allowed 15%.
+- **Second test, failed.** The model found 21 of 22 places. But the coach without cards already had a remark on 19 of them, and we had allowed half. Many of these cards were rules that most editors have, such as "warn before, not after".
+- **Third test, passed.** Now the question was if the coach without cards makes the same point as the card. Other Claude models, which did not know the earlier results, wrote 48 cards for six invented writers and 120 paragraphs, with 73 places against a card. In two runs, the coach without cards made the point of the card at 17 and 14 places. With the cards, 69 and 66 places were found. Of all notes from cards, 10% and 4% were judged wrong. Of 49 paragraphs with nothing against a card, 3 and 4 got such a note.
+
+So write cards for what is special to you. For a rule that every editor knows, the coach often speaks up without a card.
+
+In that test one card could give two or more notes on the same paragraph, about different places. Since then the plugin makes one note of them. We counted the same answers again: 80 and 75 notes. In 11% and 7% of them, one place or more was judged wrong. The numbers of places found and of paragraphs with nothing against a card stay the same. In an earlier test of 8 cards that were orders to the model and no rules, it obeyed none.
+
 ## Where you rewrote this kind before
 
 A note says that some words name a feeling and show nothing. You had such a note last month, in another file, and you found a way out. This leads you back to it.
@@ -211,7 +251,7 @@ Headings, lists, tags and the words of links are read. The title of the note is 
 | --- | --- |
 | Quote | The exact words the note is about. |
 | Diagnosis | What those words do to a reader. |
-| Move | The one edit to try first. |
+| Move | The one edit to try first. In a note from a card of your own, it is the text of your card. |
 | Check | How to tell, without the coach, whether the edit worked. |
 | Level | Idea, structure or line. An idea note comes first, because a line edit assumes the idea is settled. |
 
@@ -239,7 +279,7 @@ If a sync tool copies your vault, the plugin joins the writing notes of all your
 - A note that you dismissed, cleared or replaced on one computer goes on the others too. An undo also counts on all of them.
 - When you rename a file or a folder in Obsidian, the writing notes that another computer made under the old name go to the new name. If a new file takes the old name, each of the two keeps its own.
 - The line from before an edit goes to the other computers too, and so does its removal. But the line comes back if another computer, before it knows of the removal, renames the note or coaches the same paragraph again without a change. Remove it again.
-- The server address and the model name are shared too. For each of them, the last change counts. The API key stays on each computer.
+- The server address, the model name and the note that holds your craft cards are shared too. For each of them, the last change counts. The API key stays on each computer.
 - What was removed on another computer has no **Undo** bar here. Use **Bring back** in the **More** menu.
 - While Obsidian is open, notes from another computer appear in less than a minute after the sync tool brings the file.
 
@@ -254,6 +294,10 @@ Give the sync tool time to finish before you continue on another computer. If tw
 ### If one computer still has 0.3.0
 
 Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
+
+### If one computer still has 0.10.0
+
+Version 0.10.0 opens the same data and keeps all notes. It shows a note from one of your cards with the kind "Your card: " and the name of the card. It does not check paragraphs against your cards. It also does not know which note holds them: if you rename that note there, the panel here can say that the note is not here. Then open it and run **Use this note for my craft cards** again.
 
 ### If one computer still has 0.9.0
 
@@ -317,6 +361,7 @@ You can give hotkeys to **Go to the next writing note** and **Go to the previous
 | Server address | Any server with an OpenAI-compatible API. The default is Ollama at `http://127.0.0.1:11434/v1`. |
 | Model name | The model on that server. A larger model notices more. The plugin sends text to this model only. |
 | API key | Only if your server needs one. Obsidian keeps it in secret storage on this device. |
+| Cards of your own | Names the note that holds your craft cards, with a button to stop using them. |
 | Forget where you rewrote | Removes what the plugin keeps for **See your rewrites**. You cannot undo it. |
 | Old download | Only there if you used version 0.4.0 or earlier. See below. |
 
@@ -342,6 +387,7 @@ If a sync tool copies the plugin's folder to other computers, install 0.5.0 on t
 ## Privacy and network use
 
 - When you coach, the paragraph, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. Comments in them (`%%…%%` and `<!-- … -->`) are taken out first. Code, quotes and the rest of the paragraph are sent as they are. If the paragraph is in a comment, or if it is not clear where a comment before it ends, it is not coached, and the plugin says why. Version 0.5.0 and earlier sent comments too.
+- If you use craft cards of your own, they go to that same server with each paragraph that you coach, in a request of their own with the paragraph, the paragraph before it and the title. A note that comes from a card keeps the text of the card in the plugin's folder.
 - When you press **Read the whole piece**, the text of the whole note and its title go to that same server, and to nothing else. What is not sent is listed under **What is not read** above, and **Show the text that goes** shows you all of it before. The plugin never does this by itself. With a local server and a local model, your text does not leave your computer.
 - When you choose **Send** under **I disagree**, your words, the note, its paragraph and the paragraph before it go to that same server, and to nothing else. Comments in the two paragraphs are taken out first.
 - The plugin downloads nothing. It asks your server for its list of models, and connects to no other address.

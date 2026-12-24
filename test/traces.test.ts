@@ -378,3 +378,18 @@ describe('the look for the panel', () => {
     expect(() => encodeURIComponent(openingOf(`a${'😀'.repeat(80)}`) + openingOf('😀'.repeat(80)))).not.toThrow();
   });
 });
+
+test('a note about more places than one counts where any of them was rewritten, with or without a clear', async () => {
+  for (const how of ['one rewritten', 'all rewritten and cleared']) {
+    const pc = new PC();
+    for (const i of [0, 1, 2]) {
+      const path = `${i}.md`;
+      pc.files.set(path, doc(i));
+      pc.coach(path, para(i), 'painted green');
+      pc.act((s) => ({ ...s, byPath: { ...s.byPath, [path]: (s.byPath[path] ?? []).map((c) => ({ ...c, notes: c.notes.map((n) => ({ ...n, also: [{ quote: QUOTE, why: 'w' }] })) })) } }));
+      pc.files.set(path, how.startsWith('all') ? doc(i, DONE).replace('painted green', 'left as it was') : doc(i, DONE));
+      if (how.startsWith('all')) pc.clear(path);
+    }
+    expect([how, await pc.paths()]).toEqual([how, ['0.md', '1.md', '2.md']]);
+  }
+});

@@ -13,7 +13,7 @@ import { StateEffect } from '@codemirror/state';
 import type { Extension, Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, hoverTooltip } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
-import { marksFor } from './marks';
+import { marksAt, marksFor } from './marks';
 import type { Mark } from './marks';
 import type { Coaching } from './store';
 
@@ -91,16 +91,19 @@ export function highlightExtension(host: HighlightHost): { extension: Extension;
   });
 
   const hover = hoverTooltip((view, pos) => {
-    const m = view.plugin(plugin)?.marks.find((x) => x.from <= pos && pos <= x.to);
-    if (!m) return null;
+    const found = marksAt(view.plugin(plugin)?.marks ?? [], pos);
+    if (!found) return null;
     return {
-      pos: m.from,
-      end: m.to,
+      pos: found.from,
+      end: found.to,
       above: true,
       create: () => {
         const dom = createDiv({ cls: 'wb-hover' });
-        dom.createDiv({ cls: 'wb-hover-diagnosis', text: m.diagnosis });
-        dom.createDiv({ cls: 'wb-hover-move', text: m.move });
+        for (const m of found.marks) {
+          const note = dom.createDiv({ cls: 'wb-hover-note' });
+          if (m.diagnosis) note.createDiv({ cls: 'wb-hover-diagnosis', text: m.diagnosis });
+          note.createDiv({ cls: 'wb-hover-move', text: m.move });
+        }
         return { dom };
       },
     };

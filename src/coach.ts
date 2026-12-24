@@ -9,8 +9,10 @@ import type { Card, Family, Level } from './cards';
 import type { Finder } from './finder';
 import { gate } from './gate';
 import type { DraftNote } from './gate';
-import { Stopped } from './llm';
+import { Changed, Stopped } from './llm';
 import type { Message } from './llm';
+import { CHECK_TOKENS, cardsRequest, hitsIn, kindOfCard } from './own-cards';
+import type { CardPlace, OwnCard } from './own-cards';
 import { NOTE_SYSTEM, noteSchema, noteUser, readSchema, readSystem, readUser, retryUser } from './prompts';
 
 export interface CoachPorts {
@@ -45,6 +47,8 @@ export interface CoachNote extends DraftNote {
   level: Level;
   /** The Cards the note-writer was shown, best first. */
   offered: string[];
+  /** The other places of the paragraph that one card of the writer is about. Absent when there is one place. */
+  also?: CardPlace[];
 }
 
 export interface Coached {
@@ -57,9 +61,18 @@ export interface Coached {
   asides: Aside[];
   /** How many more there were that cannot be shown. */
   unshown: number;
+  /** Notes from the writer's own cards. */
+  fromCards: CoachNote[];
+  /** Places for these cards whose words are not in the paragraph, and whose words are there more than once. */
+  lostCards: number;
+  twiceCards: number;
+  /** The cards that it was checked against. */
+  checked: OwnCard[];
+  /** Why the paragraph was not checked against the cards; null when it was, or when there are none. */
+  cardsTrouble: Error | null;
 }
 
-export type Stage = 'reading' | 'writing note';
+export type Stage = 'reading' | 'writing note' | 'checking cards';
 
 export interface RunControl {
   /** Called before each stage starts. */
@@ -90,7 +103,7 @@ function asDraft(v: unknown): DraftNote & { check: string } {
 export async function coachParagraph(
   ports: CoachPorts,
   data: CoachData,
-  input: { title: string; before: string; paragraph: string; /** The same words where the paragraph stands, if they are there once. */ original?: (quote: string) => string | null },
+  input: { title: string; before: string; paragraph: string; /** The same words where the paragraph stands, if they are there once. */ original?: (quote: string) => string | null; /** The writer's own, read just before they go: the writer can stop them, or change them, while the coach reads. */ cards?: () => Promise<OwnCard[]> },
   control: RunControl = {},
 ): Promise<Coached> {
   const step = (stage: Stage) => {
@@ -103,7 +116,7 @@ export async function coachParagraph(
     readSchema(data.families),
     READ_TOKENS,
   ));
-  const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [], asides: [], unshown: 0 };
+  const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [], asides: [], unshown: 0, fromCards: [], lostCards: 0, twiceCards: 0, checked: [], cardsTrouble: null };
   const left = reading.claims.filter((c) => c.severity !== 'primary');
 
   for (const claim of reading.claims.filter((c) => c.severity === 'primary')) {
@@ -131,6 +144,22 @@ export async function coachParagraph(
     if (!reason) continue;
     out.dropped.push({ claim: claim.claim, reason });
     left.push(claim);
+  }
+  const cards = await input.cards?.() ?? [];
+  if (cards.length) {
+    step('checking cards');
+    try {
+      const { messages, schema } = cardsRequest(cards, input);
+      const { hits, lost, twice } = hitsIn(await ports.chat(messages, schema, CHECK_TOKENS), cards, input.paragraph, input.original);
+      out.fromCards = hits.map(({ card, quote, why, also }) => ({ source: 'own', quote, diagnosis: why, move: card.text || card.name, check: '', claim: why || card.name, family: kindOfCard(card), level: 'line', offered: [], ...(also.length ? { also } : {}) }));
+      out.lostCards = lost;
+      out.twiceCards = twice;
+      out.checked = cards;
+    } catch (e) {
+      // What the coach has already said of this paragraph is worth keeping.
+      if (e instanceof Stopped || e instanceof Changed || control.signal?.aborted) throw e;
+      out.cardsTrouble = e instanceof Error ? e : new Error(String(e));
+    }
   }
   return { ...out, ...asidesOf(left, input.paragraph, input.original) };
 }

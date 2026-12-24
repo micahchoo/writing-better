@@ -4,7 +4,7 @@
 // Coaching goes to plugin data keyed by path, the panel lists it and the
 // editor marks its Quotes. The note's text is never written.
 
-import { FileSystemAdapter, Keymap, MarkdownView, Notice, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
+import { FileSystemAdapter, Keymap, MarkdownView, Plugin, TFile, TFolder, requestUrl } from 'obsidian';
 import type { Editor, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import type { Card, Family } from './cards';
 import { coachParagraph } from './coach';
@@ -14,7 +14,7 @@ import { Elsewhere, placeIn } from './elsewhere';
 import { cardFinder } from './finder';
 import { HeldKey } from './held-key';
 import { highlightExtension } from './highlight';
-import { anchor, paragraphHolding, wholeParagraph } from './locate';
+import { anchor, anchorsOf, paragraphHolding, wholeParagraph } from './locate';
 import { hash, removalKey } from './merge';
 import { describeSkipped, openingOf, partsNow, pieceOf } from './piece';
 import type { Piece } from './piece';
@@ -27,7 +27,7 @@ import type { Fetcher, LlmConfig } from './llm';
 import type { ArgumentState } from './argument';
 import { ANSWER_TOKENS, MOST_WORDS, OBJECTION_SCHEMA, aboutOf, answerOf, requestFor, rootOf } from './objection';
 import type { Asked, Verdict } from './objection';
-import { coachingAt, marksFor, stepTo } from './marks';
+import { coachingAt, marksFor, placesShown, stepTo } from './marks';
 import type { Whole } from './marks';
 import { oldDownload, oldDownloadText } from './old-download';
 import type { OldDownload } from './old-download';
@@ -37,6 +37,9 @@ import { sentIn } from './without-comments';
 import type { Sent } from './without-comments';
 import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
+import { codeOfCards, describeChecks, ownCardsIn } from './own-cards';
+import type { Check, OwnCard, OwnCards } from './own-cards';
+import { notify } from './notices';
 import { SentText } from './sent-text';
 import type { ToSend } from './sent-text';
 import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, forgetTraces, howItWent, isFresh, isWithdrawn, joinCopies, lastRemoval, lastUndone, leftBehind, notesFor, objectionTo, putCoaching, putObjection, putReading, redoReplacement, removeObjection, removePath, renameFolder, renamePath, restorePath, tracesFound, undoRemoval } from './store';
@@ -44,7 +47,7 @@ import type { Rewritten } from './traces';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import { notCoached, notSent, unclearText } from './unclear-text';
-import type { PieceOffer, Problem, RunState } from './view';
+import type { CardsLine, PieceOffer, Problem, RunState } from './view';
 import cardsJson from '../data/cards.json';
 import cuesJson from '../data/cues.json';
 import familiesJson from '../data/families.json';
@@ -95,7 +98,7 @@ const fetcher: Fetcher = async (url, init) => {
 /** Null as soon as the signal says so. */
 const aborted = (signal: AbortSignal) => new Promise<null>((done) => signal.addEventListener('abort', () => done(null), { once: true }));
 
-const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'writing note': 'writing a note' };
+const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'writing note': 'writing a note', 'checking cards': 'checking your cards' };
 /** What 0.5.0 on another computer shows for a reading. Without `emptied` it would add "Reads well". */
 const FOR_OLDER = { sayback: 'A reading of the whole piece. Version 0.6.0 of Writing Better shows it.', emptied: true };
 /** Why a paragraph is not coached. */
@@ -176,6 +179,8 @@ export default class WritingBetterPlugin extends Plugin {
   private recount = 0;
   /** What the writer typed against notes and is not answered yet, by `rootOf`. In memory only: it is nobody's until it is sent. */
   private arguments = new Map<string, Typed>();
+  /** The writer's own cards as the panel tells of them. Null: their note is not here, or is not read yet. */
+  private ownCards: OwnCards | null = null;
   /** What the open field says about what goes, and for which text. */
   private offers = new Map<string, { text: string; line: string }>();
   /** The size of the download that 0.4.0 needed; 0 when there is none. */
@@ -219,6 +224,9 @@ export default class WritingBetterPlugin extends Plugin {
       coachNote: () => void this.coachWholeNote(),
       pieceOffer: () => this.pieceOffer(),
       readPiece: () => void this.readWholePiece(),
+      cards: () => this.cardsLine(),
+      openCards: () => void this.openCards(),
+      stopCards: () => void this.stopCards(),
       showSent: () => void this.showSent(),
       dismissReading: (key) => void this.change((path, text) => dismissReading(this.store, path, key, text, Date.now())),
       revealPart: (reading, part) => void this.revealPart(reading, part),
@@ -232,7 +240,7 @@ export default class WritingBetterPlugin extends Plugin {
       keepOld: () => this.keepOld(),
       look: () => void this.saved.look(),
       hideTrouble: (path) => this.saved.dismissTrouble(path),
-      reveal: (n) => void this.reveal(n),
+      reveal: (n, place) => void this.reveal(n, place),
       elsewhere: (family) => this.elsewhere.of(family),
       openRewritten: (r, e) => void this.openRewritten(r, e),
       select: (id) => this.select(id),
@@ -274,6 +282,16 @@ export default class WritingBetterPlugin extends Plugin {
     this.addCommand({ id: 'coach-paragraph', name: 'Coach this paragraph', editorCallback: once(() => void this.coachAtCursor()) });
     this.addCommand({ id: 'coach-note', name: 'Coach this note', editorCallback: once(() => void this.coachWholeNote()) });
     this.addCommand({ id: 'read-piece', name: 'Read the whole piece (sends all its text to the model)', editorCallback: once(() => void this.readWholePiece()) });
+    this.addCommand({ id: 'use-cards', name: 'Use this note for my craft cards', editorCheckCallback: (checking, _editor, { file }) => {
+      if (!file || file.path === this.settings.cardsPath) return false;
+      if (!checking) once(() => void this.useCards(file))();
+      return true;
+    } });
+    this.addCommand({ id: 'stop-cards', name: 'Stop using my craft cards', checkCallback: (checking) => {
+      if (!this.settings.cardsPath) return false;
+      if (!checking) once(() => void this.stopCards())();
+      return true;
+    } });
     this.addCommand({ id: 'next-note', name: 'Go to the next writing note', editorCallback: once((editor: Editor) => this.step(editor, 1)) });
     this.addCommand({ id: 'previous-note', name: 'Go to the previous writing note', editorCallback: once((editor: Editor) => this.step(editor, -1)) });
     this.addCommand({ id: 'stop', name: 'Stop coaching', checkCallback: (checking) => {
@@ -297,11 +315,13 @@ export default class WritingBetterPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('editor-change', () => this.renderPanels()));
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.renamed(file, old);
+      if (this.settings.cardsPath === old && file instanceof TFile) void this.setCards(file.path);
       this.elsewhere.changed();
       void this.restore(file);
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       if (file === this.followed) this.followed = null;
+      if (file.path === this.settings.cardsPath) void this.lookAtCards();
       void this.update(removePath(this.store, file.path, Date.now()));
       this.elsewhere.changed();
       this.follow();
@@ -309,6 +329,7 @@ export default class WritingBetterPlugin extends Plugin {
     }));
     this.registerEvent(this.app.vault.on('modify', (file) => {
       if (file === this.closed?.file) this.closed = null;
+      if (file.path === this.settings.cardsPath) void this.lookAtCards();
       if (file === this.reading) this.reading = null;
       if (file === this.followed) this.renderPanels();
       else this.elsewhere.changed();
@@ -327,11 +348,13 @@ export default class WritingBetterPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.isReady = true;
       void this.lookForOld();
+      void this.lookAtCards();
       this.follow();
       // Before the layout is ready, Obsidian says "create" for every file in the vault.
       this.registerEvent(this.app.vault.on('create', (file) => {
         void this.restore(file);
         this.elsewhere.changed();
+        if (file.path === this.settings.cardsPath) void this.lookAtCards();
         if (!(file instanceof TFile) || file.extension !== 'md') return;
         this.created = [...this.created.filter((c) => Date.now() - c.at < MOVE_MS), { file, at: Date.now() }];
         void this.followMoves().then(() => this.settle());
@@ -417,8 +440,12 @@ export default class WritingBetterPlugin extends Plugin {
 
   /** Another computer's notes or settings are in. */
   private changedOutside(): void {
-    const { baseUrl, model } = this.settings;
+    const { baseUrl, model, cardsPath } = this.settings;
     this.readSettings();
+    if (cardsPath !== this.settings.cardsPath) {
+      this.tab?.update();
+      void this.lookAtCards();
+    }
     this.endIfChanged();
     if (baseUrl !== this.settings.baseUrl || model !== this.settings.model) {
       this.tab?.update();
@@ -435,7 +462,7 @@ export default class WritingBetterPlugin extends Plugin {
       if (this.told.has(t.path)) continue;
       this.told.add(t.path);
       // It lies over the panel, so it goes by itself. The row in the panel stays, and the notice comes again at the next start.
-      new Notice(`Writing Better: ${problemOf(t, damaged).detail}`, NOTICE_MS);
+      notify(`Writing Better: ${problemOf(t, damaged).detail}`, NOTICE_MS);
     }
     this.app.saveLocalStorage(DAMAGED, damaged.length ? damaged : null);
     this.renderPanels();
@@ -704,21 +731,21 @@ export default class WritingBetterPlugin extends Plugin {
 
   private async coachAtCursor(): Promise<void> {
     const at = this.editor();
-    if (!at) return void new Notice(this.openFirst());
+    if (!at) return void notify(this.openFirst());
     const text = await this.textOf(at.file);
-    if (text === null) return void new Notice(NOT_READY);
+    if (text === null) return void notify(NOT_READY);
     const p = paragraphAt(text, at.editor.posToOffset(at.editor.getCursor()));
-    if (!p) return void new Notice('Click inside a paragraph of prose first.');
+    if (!p) return void notify('Click inside a paragraph of prose first.');
     const { paragraph, unclear } = sentIn(text)(p);
-    if (!paragraph) return void new Notice(notSent(unclear), NOTICE_MS);
+    if (!paragraph) return void notify(notSent(unclear), NOTICE_MS);
     await this.coach(at.file, [p], text, 0);
   }
 
   private async coachWholeNote(): Promise<void> {
     const at = this.editor();
-    if (!at) return void new Notice(this.openFirst());
+    if (!at) return void notify(this.openFirst());
     const text = await this.textOf(at.file);
-    if (text === null) return void new Notice(NOT_READY);
+    if (text === null) return void notify(NOT_READY);
     const seen = new Set<string>();
     const sent = sentIn(text);
     const isLong = (s: string) => s.split(/\s+/).length >= MIN_WORDS;
@@ -726,8 +753,9 @@ export default class WritingBetterPlugin extends Plugin {
     const long = all.filter((p) => isLong(sent(p).paragraph));
     const hidden = notCoached(all.filter((p) => !long.includes(p)).map((p) => reasonOf(sent(p))));
     const also = hidden && ` ${hidden}`;
-    if (!long.length) return void new Notice(`This note has no paragraph long enough to coach.${also}`, also ? NOTICE_MS : undefined);
-    const ps = long.filter((p) => !isFresh(this.store, at.file.path, p.text));
+    if (!long.length) return void notify(`This note has no paragraph long enough to coach.${also}`, also ? NOTICE_MS : undefined);
+    const code = codeOfCards((await this.cardsNow()).cards);
+    const ps = long.filter((p) => !isFresh(this.store, at.file.path, p.text, code));
     if (!ps.length) {
       this.setRun({ text: `${hidden ? 'Every other paragraph' : 'Every paragraph'} is already coached. Edit one, or use Coach again on its group.${also}` });
       return void this.openPanel();
@@ -742,21 +770,21 @@ export default class WritingBetterPlugin extends Plugin {
   /** Coach these paragraphs as they are in the note now. */
   private async coachAgain(file: TFile, before: string[], also = ''): Promise<void> {
     const text = await this.textOf(file);
-    if (text === null) return void new Notice(NOT_READY);
+    if (text === null) return void notify(NOT_READY);
     const now = new Set(before.map((was) => wholeParagraph(text, was)?.from));
     const ps = paragraphs(text).filter((p) => now.has(p.from));
-    if (!ps.length) return void new Notice('That paragraph is no longer in the note.');
+    if (!ps.length) return void notify('That paragraph is no longer in the note.');
     const sent = sentIn(text);
     const open = ps.filter((p) => sent(p).paragraph);
     const [first] = ps;
-    if (!open.length) return void new Notice(notSent(first ? sent(first).unclear : null), NOTICE_MS);
+    if (!open.length) return void notify(notSent(first ? sent(first).unclear : null), NOTICE_MS);
     const hidden = notCoached(ps.filter((p) => !open.includes(p)).map((p) => reasonOf(sent(p))));
     await this.coach(file, open, text, 0, hidden ? ` ${hidden}` : also);
   }
 
   /** One run at a time. It ends by itself, by a fault or by a stop, and then says what it came to. */
   private async run(job: Job): Promise<void> {
-    if (this.runState.running) return void new Notice(BUSY);
+    if (this.runState.running) return void notify(BUSY);
     // Before anything is awaited: a second press must find this one.
     const stopper = new AbortController();
     this.stopper = stopper;
@@ -784,7 +812,7 @@ export default class WritingBetterPlugin extends Plugin {
         const message = e instanceof NotWhole ? NOT_WHOLE : e instanceof NoReading ? NO_READING : explainError(e instanceof Error ? e.message : String(e), cfg ?? this.settings);
         text = job.sum(`Stopped: ${message}`);
         // The card says it where the writer looks.
-        if (!this.panels().some((view) => view.saysInCard())) new Notice(`Writing Better: ${message}`, NOTICE_MS);
+        if (!this.panels().some((view) => view.saysInCard())) notify(`Writing Better: ${message}`, NOTICE_MS);
       }
     } finally {
       if (this.panels().some((view) => view.saysInCard())) text = last;
@@ -800,6 +828,9 @@ export default class WritingBetterPlugin extends Plugin {
     const sent = sentIn(text);
     let made = 0;
     let done = 0;
+    let lost = 0;
+    let twice = 0;
+    const checks: Check[] = [];
     let isDeleted = false;
     await this.run({
       file,
@@ -808,28 +839,107 @@ export default class WritingBetterPlugin extends Plugin {
       work: async (cfg, signal) => {
         for (const [i, p] of ps.entries()) {
           const where = ps.length > 1 ? `Paragraph ${i + 1} of ${ps.length}: ` : '';
-          const r = await coachParagraph(this.ports(cfg, signal), this.data, { title: file.basename, ...sent(p) }, {
+          let no: Check = '';
+          const cards = async () => {
+            const read = await this.cardsNow();
+            no = read.no;
+            return read.cards;
+          };
+          const r = await coachParagraph(this.ports(cfg, signal), this.data, { title: file.basename, ...sent(p), cards }, {
             signal,
             onStage: (stage) => this.setRun({ text: `${where}${STAGE_TEXT[stage]}…` }),
           });
           isDeleted = !this.app.vault.getFileByPath(file.path);
           if (isDeleted) return;
           const now = Date.now();
-          const notes: StoredNote[] = r.notes.map((n, k) => ({ ...n, id: `${now}-${i}-${k}-${this.saved.computer}`, paragraph: p.text, at: now }));
+          const notes: StoredNote[] = [...r.notes, ...r.fromCards].map((n, k) => ({ ...n, id: `${now}-${i}-${k}-${this.saved.computer}`, paragraph: p.text, at: now }));
           made += notes.length;
+          lost += r.lostCards;
+          twice += r.twiceCards;
+          const code = codeOfCards(r.checked);
+          checks.push(r.cardsTrouble ?? (code === undefined ? no : { code }));
           done++;
           this.setRun({ done });
           // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
-          const coaching = withBefore(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes, by: cfg.model, asides: r.asides, ...(r.unshown ? { unshown: r.unshown } : {}) });
+          const coaching = withBefore(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes, by: cfg.model, asides: r.asides, ...(r.unshown ? { unshown: r.unshown } : {}), ...(code === undefined ? {} : { cards: code }) });
           await this.update(putCoaching(this.store, file.path, text, coaching, now, run));
         }
       },
       sum: (ending) => {
         const skip = skipped ? ` ${skipped} already coached, skipped.` : '';
+        const unseen = (n: number, why: string) => (n ? ` ${counted(n, 'place')} for your cards ${n === 1 ? 'is' : 'are'} not shown: the words ${why}.` : '');
+        const own = `${describeChecks(checks, (message) => explainError(message, this.settings))}${unseen(lost, 'are not in the paragraph')}${unseen(twice, 'are there more than once')}`;
         const stop = isDeleted ? 'Stopped: the note was deleted.' : ending === 'Stopped' ? `Stopped after ${done} of ${counted(ps.length, 'paragraph')}.` : ending;
-        return `${stop ? `${stop}${made ? ` ${counted(made, 'note')} so far.` : ''}` : `${counted(made, 'note')} on ${counted(done, 'paragraph')}.`}${skip}${hidden}`;
+        return `${stop ? `${stop}${made ? ` ${counted(made, 'note')} so far.` : ''}` : `${counted(made, 'note')} on ${counted(done, 'paragraph')}.`}${skip}${own}${hidden}`;
       },
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // The writer's own cards. They stand in a note, and it is only read.
+
+  private cardsFile(): TFile | null {
+    return this.settings.cardsPath ? this.app.vault.getFileByPath(this.settings.cardsPath) : null;
+  }
+
+  /** For the panel. A run reads them again. */
+  private async lookAtCards(): Promise<void> {
+    const file = this.cardsFile();
+    const text = file && await this.app.vault.read(file).catch(() => null);
+    // Another note can have been chosen meanwhile.
+    if (file !== this.cardsFile()) return;
+    this.ownCards = text === null ? null : ownCardsIn(text);
+    this.renderPanels();
+  }
+
+  private cardsLine(): CardsLine | null {
+    const path = this.settings.cardsPath;
+    if (!path) return null;
+    const name = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
+    if (!this.ownCards) return { name, left: [], isHere: this.cardsFile() !== null, line: this.cardsFile() ? '' : `The note “${name}” with your craft cards is not here, so nothing is checked against them.` };
+    const { cards, left } = this.ownCards;
+    return {
+      name: `${counted(cards.length, 'card')} of yours in “${name}”`,
+      isHere: true,
+      left,
+      line: `${cards.length ? `Each paragraph that you coach is checked against ${cards.length === 1 ? 'it' : 'them'}, in one more request to ${this.where()}. The cards go with it.` : 'Give each card a heading, such as “## No weather”, and write under it when it applies and what to do.'}`,
+    };
+  }
+
+  /** The cards as they are now. What is given here goes to the server next, so the panel says the same first. */
+  private async cardsNow(): Promise<{ cards: OwnCard[]; no: 'unread' | '' }> {
+    for (;;) {
+      if (!this.settings.cardsPath) return { cards: [], no: '' };
+      const file = this.cardsFile();
+      const text = file && await this.textOf(file);
+      // While it was read, the writer can have stopped them or chosen another note, here or on another computer.
+      if (file !== this.cardsFile()) continue;
+      this.ownCards = text === null ? null : ownCardsIn(text);
+      this.renderPanels();
+      return { cards: this.ownCards?.cards ?? [], no: text === null ? 'unread' : '' };
+    }
+  }
+
+  private async setCards(path: string): Promise<void> {
+    this.settings.cardsPath = path;
+    await this.saveSettings();
+    this.tab?.update();
+    await this.lookAtCards();
+  }
+
+  private async useCards(file: TFile): Promise<void> {
+    await this.setCards(file.path);
+    await this.openPanel();
+  }
+
+  stopCards(): Promise<void> {
+    return this.setCards('');
+  }
+
+  private async openCards(): Promise<void> {
+    const file = this.cardsFile();
+    const view = file && await this.openView(file);
+    if (view) this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
   }
 
   // ---------------------------------------------------------------------------
@@ -915,17 +1025,17 @@ export default class WritingBetterPlugin extends Plugin {
 
   private async readWholePiece(): Promise<void> {
     const at = this.editor();
-    if (!at) return void new Notice(this.openFirst());
+    if (!at) return void notify(this.openFirst());
     await this.readFile(at.file);
   }
 
   private async readFile(file: TFile): Promise<void> {
-    if (this.runState.running) return void new Notice(BUSY);
+    if (this.runState.running) return void notify(BUSY);
     const text = await this.textOf(file);
-    if (text === null) return void new Notice(NOT_READY);
+    if (text === null) return void notify(NOT_READY);
     const piece = this.pieceIn(file.path, text);
     const no = refusal(piece);
-    if (no !== null) return void new Notice(no, NOTICE_MS);
+    if (no !== null) return void notify(no, NOTICE_MS);
     if (!this.heardOf(piece).size) for (const u of piece.units) this.heard.parts.delete(heardKey(u));
     const known = this.heard.parts;
     let result = '';
@@ -1000,15 +1110,19 @@ export default class WritingBetterPlugin extends Plugin {
 
   /** What goes to the model for this note, all but the writer's words, or why nothing does. */
   private askedOf(n: StoredNote, text: string): { asked: Omit<Asked, 'objection'>; about: string } | string {
-    const at = anchor(n, text);
-    const now = at && paragraphs(text).find((p) => p.from <= at.from && at.to <= p.to);
+    const [{ at, why: says }, ...rest] = placesShown(n, text);
+    const holds = (p: { from: number; to: number }, s: { from: number; to: number } | null) => s !== null && p.from <= s.from && s.to <= p.to;
+    const now = at && paragraphs(text).find((p) => holds(p, at));
     if (!at || !now) return WORDS_GONE;
     const sent = sentIn(text);
     const { paragraph, before, unclear } = sent(now);
     // The note's words can have a comment in them.
-    const quote = sent({ ...now, text: text.slice(at.from, at.to), ...at }).paragraph;
+    const wordsAt = (s: { from: number; to: number }) => sent({ ...now, text: text.slice(s.from, s.to), ...s }).paragraph;
+    const quote = wordsAt(at);
     if (!paragraph || !quote) return notSent(unclear);
-    return { asked: { before, paragraph, quote, diagnosis: n.diagnosis, move: n.move }, about: aboutOf(now.text) };
+    const others = rest.flatMap(({ at: s }) => (s && holds(now, s) ? [wordsAt(s)] : [])).filter(Boolean);
+    const diagnosis = others.length ? `${says} Also at: ${others.map((w) => `“${w}”`).join(', ')}.`.trim() : says;
+    return { asked: { before, paragraph, quote, diagnosis, move: n.move }, about: aboutOf(now.text) };
   }
 
   private argumentOn(n: StoredNote): ArgumentState {
@@ -1051,7 +1165,7 @@ export default class WritingBetterPlugin extends Plugin {
 
   /** One press, one request. The note changes only if a whole answer comes. */
   private async argue(id: string): Promise<void> {
-    if (this.runState.running) return void new Notice(BUSY);
+    if (this.runState.running) return void notify(BUSY);
     const file = this.followed;
     const root = rootOf(id);
     const words = this.arguments.get(root)?.words.trim() ?? '';
@@ -1135,7 +1249,7 @@ export default class WritingBetterPlugin extends Plugin {
     const file = this.followed;
     if (!file) return;
     const text = await this.textOf(file);
-    if (text === null) return void new Notice(`${NOT_READY} Its writing notes were left as they are.`);
+    if (text === null) return void notify(`${NOT_READY} Its writing notes were left as they are.`);
     await this.update(act(file.path, text));
   }
 
@@ -1147,7 +1261,7 @@ export default class WritingBetterPlugin extends Plugin {
   private async clearDone(): Promise<void> {
     await this.change((path, text) => {
       const next = clearDone(this.store, path, text, Date.now());
-      if (next === this.store) new Notice('No done notes to clear.');
+      if (next === this.store) notify('No done notes to clear.');
       return next;
     });
   }
@@ -1184,7 +1298,7 @@ export default class WritingBetterPlugin extends Plugin {
     const first = back.coachings.flatMap((c) => c.notes)[0]?.id ?? back.asides?.[0]?.name.split('@')[0];
     const panels = this.panels();
     if (first !== undefined) for (const view of panels) view.showNote(first);
-    if (!panels.length) new Notice(`Brought back ${describeReturn(back)}.`);
+    if (!panels.length) notify(`Brought back ${describeReturn(back)}.`);
   }
 
   /** Only for what was removed on this computer and just now. What another one removed is in the More menu. */
@@ -1286,18 +1400,18 @@ export default class WritingBetterPlugin extends Plugin {
     const at = this.current();
     if (!at) return;
     const text = at.text;
-    if (text === null) return void new Notice(NOT_READY);
+    if (text === null) return void notify(NOT_READY);
     const next = stepTo(marksFor(at.coachings, text, null, (id) => isWithdrawn(this.store, id)).marks, editor.posToOffset(editor.getCursor('from')), dir);
-    if (!next) return void new Notice('No writing notes in this note.');
+    if (!next) return void notify('No writing notes in this note.');
     const range = { from: editor.offsetToPos(next.from), to: editor.offsetToPos(next.to) };
     editor.setSelection(range.from, range.to);
     editor.scrollIntoView(range, true);
     this.pick(at.path, next.id);
   }
 
-  private async reveal(n: StoredNote): Promise<void> {
+  private async reveal(n: StoredNote, place?: number): Promise<void> {
     await this.goTo((text) => {
-      const at = anchor(n, text);
+      const at = place === undefined ? anchor(n, text) : anchorsOf(n, text)[place] ?? null;
       if (at) this.select(n.id);
       return at;
     });
@@ -1306,14 +1420,14 @@ export default class WritingBetterPlugin extends Plugin {
   /** Go to the paragraph in the other note, as it is there now. */
   private async openRewritten(r: Rewritten, event: MouseEvent): Promise<void> {
     const file = this.app.vault.getFileByPath(r.path);
-    if (!file) return void new Notice('That note is no longer there.');
+    if (!file) return void notify('That note is no longer there.');
     const target = Keymap.isModEvent(event);
     if (target && !this.viewOf(file)) await this.app.workspace.getLeaf(target).openFile(file);
     const view = await this.openView(file);
     const text = await this.textOf(file);
-    if (!view || text === null) return void new Notice(NOT_READY);
+    if (!view || text === null) return void notify(NOT_READY);
     const at = placeIn(r, text);
-    if (!at) return void new Notice('That paragraph has changed since, so the plugin cannot find it for certain.');
+    if (!at) return void notify('That paragraph has changed since, so the plugin cannot find it for certain.');
     this.selectIn(view, at);
   }
 
