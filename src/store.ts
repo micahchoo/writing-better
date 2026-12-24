@@ -954,6 +954,8 @@ export function adoptMoved(store: NoteStore, from: string, to: string, doc: stri
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** `tidy` looks its note up, so another thing there would stop the load of all notes. */
+const isOutcome = (v: unknown): v is Partial<Outcome> => isObject(v) && (v.note === undefined || typeof v.note === 'string');
 const isNote = (v: unknown): v is StoredNote => isObject(v) && typeof v.id === 'string' && typeof v.quote === 'string' && typeof v.paragraph === 'string';
 
 export interface Loaded {
@@ -1072,7 +1074,7 @@ export function readStore(raw: unknown): Loaded {
   }
   const isRemoval = (v: unknown): v is Removal => isObject(v) && typeof v.at === 'number' && Array.isArray(v.coachings) && typeof v.path === 'string' && Array.isArray(v.logged) && (v.made === undefined || Array.isArray(v.made)) && (v.asides === undefined || (Array.isArray(v.asides) && v.asides.every((a) => isObject(a) && typeof a.name === 'string' && typeof a.quote === 'string')));
   store.removals = list(from.removals).filter((r): r is Removal => sound(r, isRemoval(r)) !== null)
-    .map((r) => ({ ...r, coachings: coachings(r.coachings), logged: r.logged.filter((o) => sound(o, isObject(o)) !== null) }));
+    .map((r) => ({ ...r, coachings: coachings(r.coachings), logged: r.logged.filter((o) => sound(o, isOutcome(o)) !== null) }));
   for (const [path, held] of Object.entries(object(from.deleted))) {
     if (!isObject(held) || typeof held.at !== 'number' || !Array.isArray(held.coachings)) {
       damaged = true;
@@ -1081,7 +1083,7 @@ export function readStore(raw: unknown): Loaded {
     const kept = coachings(held.coachings);
     if (kept.length) store.deleted[path] = { at: held.at, coachings: kept };
   }
-  store.outcomes = list(from.outcomes).filter((o): o is Outcome => sound(o, isObject(o) && typeof o.at === 'number') !== null)
+  store.outcomes = list(from.outcomes).filter((o): o is Outcome => sound(o, isOutcome(o) && typeof o.at === 'number') !== null)
     .map(({ trace, ...o }) => (isTrace(trace) ? { ...o, trace } : o));
   for (const [key, v] of Object.entries(object(from.gone))) if (sound(v, isStamp(v)) !== null) store.gone[key] = v as string;
   const objections = list(from.objections).filter((o): o is Objection => sound(o, isObjection(o)) !== null);

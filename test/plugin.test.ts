@@ -15,10 +15,16 @@ class Plugin {
   registerView() {}
   registerEditorExtension() {}
   addRibbonIcon() {}
-  addCommand() {}
+  readonly commands = new Map<string, () => void>();
+  addCommand({ id, callback, editorCallback, checkCallback }: { id: string; callback?: () => void; editorCallback?: (editor: unknown) => void; checkCallback?: (checking: boolean) => boolean }) {
+    this.commands.set(id, () => void (callback ?? (editorCallback && (() => editorCallback({}))) ?? (() => checkCallback?.(false)))());
+  }
   addSettingTab() {}
   registerInterval() {}
-  registerDomEvent() {}
+  readonly listeners: [win: unknown, type: string, act: (e: unknown) => void][] = [];
+  registerDomEvent(win: unknown, type: string, act: (e: unknown) => void) {
+    this.listeners.push([win, type, act]);
+  }
   registerEvent() {}
   async saveData(d: unknown) {
     await (this.app as { vault: { adapter: { write(p: string, t: string): Promise<void> } } }).vault.adapter.write(`${this.manifest.dir}/data.json`, JSON.stringify(d));
@@ -55,7 +61,8 @@ class PC {
   readonly disk = new Map<string, { text: string; mtime: number }>();
   readonly notes = new Map<string, string>();
   private files = new Map<string, TFile>();
-  private on = new Map<string, (...a: unknown[]) => void>();
+  on = new Map<string, (...a: unknown[]) => void>();
+  leaves: { getContainer(): { win: unknown } }[] = [];
   constructor(readonly local = new Map<string, unknown>()) {}
   async open() {
     this.files = new Map([...this.notes.keys()].map((p) => [p, new TFile(p)]));
@@ -81,7 +88,7 @@ class PC {
       saveLocalStorage: (k: string, v: unknown) => void this.local.set(k, v),
       secretStorage: { getSecret: () => null, setSecret() {} },
       vault: { adapter, configDir: '.obsidian', on: (e: string, f: () => void) => void this.on.set(e, f), read: async (f: TFile) => this.notes.get(f.path) ?? (() => { throw new Error('ENOENT'); })(), getFileByPath: at, getAbstractFileByPath: at },
-      workspace: { on() {}, onLayoutReady: (f: () => void) => f(), getActiveViewOfType: () => null, getLeavesOfType: () => [], getMostRecentLeaf: () => null },
+      workspace: { on: (e: string, f: () => void) => void this.on.set(e, f), iterateAllLeaves: (f: (leaf: unknown) => void) => this.leaves.forEach(f), onLayoutReady: (f: () => void) => f(), getActiveViewOfType: () => null, getLeavesOfType: () => [], getMostRecentLeaf: () => null },
     }, { id: 'writing-better', dir: DIR });
     this.plugin.recheck = async () => true;
     await this.plugin.onload();
@@ -795,4 +802,78 @@ test('what one computer said comes to the other, and the later one counts on bot
   await syncPlugin(a, b);
   await syncPlugin(b, a);
   expect([objections(a), objections(b)]).toEqual([[['n1', 'second', 'stands']], [['n1', 'second', 'stands']]]);
+});
+
+/** What is in the panel, and what is in a note. */
+const inPanel = { matches: () => false, closest: (sel: string) => (sel === '.wb-panel' ? {} : null) };
+const inNote = { matches: () => false, closest: () => null };
+/** True if the key got through to the element. */
+function strike(plugin: Record<string, any>, key: string, target: unknown, { repeat = false, win = window as unknown } = {}): boolean {
+  let passes = true;
+  const e = { key, code: key, repeat, target, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {}, stopImmediatePropagation() { passes = false; } };
+  for (const [where, type, act] of plugin.listeners) if (where === win && type === 'keydown') act(e);
+  return passes;
+}
+
+test('one press that went from the panel to the note does not type there', async () => {
+  const { plugin } = await new PC().open();
+  expect(strike(plugin, 'Enter', inPanel)).toBe(true);
+  expect(strike(plugin, 'Enter', inNote, { repeat: true })).toBe(false);
+  expect(strike(plugin, 'a', inNote)).toBe(true);
+});
+
+for (const id of ['coach-paragraph', 'coach-note', 'read-piece', 'next-note', 'previous-note', 'stop', 'undo-removal', 'open-panel']) {
+  test(`the press that ran the command ${id} does not type in the note`, async () => {
+    const pc = await new PC().open();
+    const { plugin } = pc;
+    if (id === 'undo-removal') plugin.removal = () => ({});
+    if (id === 'stop') plugin.runState = { ...plugin.runState, running: true };
+    for (const act of ['coachAtCursor', 'coachWholeNote', 'readWholePiece', 'step', 'undo', 'stop', 'openPanel']) plugin[act] = async () => {};
+    // Obsidian runs a hotkey, or a line of its palette, before the plugin hears the key.
+    plugin.commands.get(id)();
+    strike(plugin, 'Enter', inNote);
+    expect(strike(plugin, 'Enter', inNote, { repeat: true })).toBe(false);
+  });
+}
+
+test('a line of the menu of the editor is guarded as a command is', async () => {
+  const pc = await new PC().open();
+  const { plugin } = pc;
+  const lines: (() => void)[] = [];
+  const item: any = new Proxy({}, { get: (_, name) => (f: () => void) => { if (name === 'onClick') lines.push(f); return item; } });
+  pc.on.get('editor-menu')?.({ addItem: (f: (i: unknown) => void) => f(item) });
+  expect(lines.length).toBe(3);
+  for (const act of ['coachAtCursor', 'coachWholeNote', 'readWholePiece']) plugin[act] = async () => {};
+  for (const line of lines) {
+    await rest();
+    await new Promise((done) => setTimeout(done, 2));
+    strike(plugin, 'x', inNote);
+    line();
+    strike(plugin, 'Enter', inNote);
+    expect(strike(plugin, 'Enter', inNote, { repeat: true })).toBe(false);
+  }
+});
+
+test('the guard is in each window: one that was open before, and one that opens later', async () => {
+  const [before, later] = [{}, {}];
+  const pc = new PC();
+  pc.leaves = [{ getContainer: () => ({ win: before }) }];
+  const { plugin } = await pc.open();
+  pc.on.get('window-open')?.({}, later);
+  for (const [win, key] of [[before, 'Enter'], [later, 'Delete']] as const) {
+    strike(plugin, key, inPanel, { win });
+    // The note is in the main window.
+    expect(strike(plugin, key, inNote, { repeat: true })).toBe(false);
+  }
+});
+
+test('a server address or a model in data.json that is no text does not stop the start, and stays in the file', async () => {
+  for (const wrong of [{ baseUrl: 7 }, { model: 7 }, { baseUrl: null, model: ['x'] }]) {
+    const pc = new PC();
+    const settings = { baseUrl: 'http://mine/v1', model: 'mine', ...wrong };
+    pc.disk.set(DATA, { text: JSON.stringify({ settings, store: { byPath: {}, outcomes: [] } }), mtime: 1 });
+    const { plugin } = await pc.open();
+    expect(plugin.where()).toBe(`${'model' in wrong ? 'gemma3:4b' : 'mine'} at ${'baseUrl' in wrong ? '127.0.0.1:11434' : 'mine'}`);
+    expect(JSON.parse(pc.disk.get(DATA)?.text ?? '').settings).toMatchObject(settings);
+  }
 });

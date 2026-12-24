@@ -137,8 +137,10 @@ export class NotesView extends ItemView {
     this.scope.register(['Mod'], 'Enter', (e) => {
       const at = this.listEl?.ownerDocument.activeElement;
       const box = [...this.boxes.values()].find(({ box: b }) => b.isField(at ?? null))?.box;
+      // Obsidian asks here before the plugin's own guard hears the key.
+      if (e.repeat) return box || at?.hasClass('wb-elsewhere-place') ? false : undefined;
       if (box) {
-        if (!e.repeat) box.pressSend();
+        box.pressSend();
         return false;
       }
       if (!at?.hasClass('wb-elsewhere-place')) return;

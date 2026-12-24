@@ -12,6 +12,7 @@ import type { CoachData, CoachPorts, Stage } from './coach';
 import { withBefore } from './before';
 import { Elsewhere, placeIn } from './elsewhere';
 import { cardFinder } from './finder';
+import { HeldKey } from './held-key';
 import { highlightExtension } from './highlight';
 import { anchor, paragraphHolding, wholeParagraph } from './locate';
 import { hash, removalKey } from './merge';
@@ -268,27 +269,28 @@ export default class WritingBetterPlugin extends Plugin {
     this.refreshMarks = marks.refresh;
     this.registerEditorExtension(marks.extension);
 
-    this.addRibbonIcon('message-square-text', 'Open writing notes', () => void this.openPanel());
-    this.addCommand({ id: 'coach-paragraph', name: 'Coach this paragraph', editorCallback: () => void this.coachAtCursor() });
-    this.addCommand({ id: 'coach-note', name: 'Coach this note', editorCallback: () => void this.coachWholeNote() });
-    this.addCommand({ id: 'read-piece', name: 'Read the whole piece (sends all its text to the model)', editorCallback: () => void this.readWholePiece() });
-    this.addCommand({ id: 'next-note', name: 'Go to the next writing note', editorCallback: (editor) => this.step(editor, 1) });
-    this.addCommand({ id: 'previous-note', name: 'Go to the previous writing note', editorCallback: (editor) => this.step(editor, -1) });
+    const once = this.guardHeldKeys();
+    this.addRibbonIcon('message-square-text', 'Open writing notes', once(() => void this.openPanel()));
+    this.addCommand({ id: 'coach-paragraph', name: 'Coach this paragraph', editorCallback: once(() => void this.coachAtCursor()) });
+    this.addCommand({ id: 'coach-note', name: 'Coach this note', editorCallback: once(() => void this.coachWholeNote()) });
+    this.addCommand({ id: 'read-piece', name: 'Read the whole piece (sends all its text to the model)', editorCallback: once(() => void this.readWholePiece()) });
+    this.addCommand({ id: 'next-note', name: 'Go to the next writing note', editorCallback: once((editor: Editor) => this.step(editor, 1)) });
+    this.addCommand({ id: 'previous-note', name: 'Go to the previous writing note', editorCallback: once((editor: Editor) => this.step(editor, -1)) });
     this.addCommand({ id: 'stop', name: 'Stop coaching', checkCallback: (checking) => {
       if (!this.runState.running) return false;
-      if (!checking) this.stop();
+      if (!checking) once(() => this.stop())();
       return true;
     } });
     this.addCommand({ id: 'undo-removal', name: 'Bring back the last removed notes', checkCallback: (checking) => {
       if (!this.removal()) return false;
-      if (!checking) void this.undo();
+      if (!checking) once(() => void this.undo())();
       return true;
     } });
-    this.addCommand({ id: 'open-panel', name: 'Open writing notes', callback: () => void this.openPanel() });
+    this.addCommand({ id: 'open-panel', name: 'Open writing notes', callback: once(() => void this.openPanel()) });
     this.registerEvent(this.app.workspace.on('editor-menu', (menu) => {
-      menu.addItem((i) => i.setTitle('Coach this paragraph').setIcon('message-square-text').setSection('writing-better').onClick(() => void this.coachAtCursor()));
-      menu.addItem((i) => i.setTitle('Coach this note').setIcon('messages-square').setSection('writing-better').onClick(() => void this.coachWholeNote()));
-      menu.addItem((i) => i.setTitle('Read the whole piece (sends all its text to the model)').setIcon('book-open').setSection('writing-better').onClick(() => void this.readWholePiece()));
+      menu.addItem((i) => i.setTitle('Coach this paragraph').setIcon('message-square-text').setSection('writing-better').onClick(once(() => void this.coachAtCursor())));
+      menu.addItem((i) => i.setTitle('Coach this note').setIcon('messages-square').setSection('writing-better').onClick(once(() => void this.coachWholeNote())));
+      menu.addItem((i) => i.setTitle('Read the whole piece (sends all its text to the model)').setIcon('book-open').setSection('writing-better').onClick(once(() => void this.readWholePiece())));
     }));
 
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.follow()));
@@ -338,6 +340,26 @@ export default class WritingBetterPlugin extends Plugin {
     });
   }
 
+  /**
+   * One press of a key does one act, in each window. What is given back wraps
+   * an act that begins outside the panel, where the guard cannot see it.
+   */
+  private guardHeldKeys(): <A extends unknown[]>(act: (...args: A) => void) => (...args: A) => void {
+    const keys = new HeldKey((el) => el.closest('.wb-panel') !== null || (this.sentText?.modalEl.contains(el) ?? false));
+    const watch = (win: Window) => {
+      this.registerDomEvent(win, 'keydown', (e) => keys.down(e), { capture: true });
+      this.registerDomEvent(win, 'keyup', (e) => keys.up(e), { capture: true });
+    };
+    const windows = new Set<Window>([window]);
+    this.app.workspace.iterateAllLeaves((leaf) => { windows.add(leaf.getContainer().win); });
+    windows.forEach(watch);
+    this.registerEvent(this.app.workspace.on('window-open', (_, win) => watch(win)));
+    return (act) => (...args) => {
+      keys.acts();
+      act(...args);
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // Persistence
 
@@ -382,7 +404,9 @@ export default class WritingBetterPlugin extends Plugin {
   private shown: WritingBetterSettings = DEFAULT_SETTINGS;
 
   private readSettings(): void {
-    this.settings = { ...DEFAULT_SETTINGS, ...this.saved.settings, apiKey: this.app.secretStorage.getSecret(SECRET) ?? '' };
+    // A file that was edited by hand can hold anything. What is no text is not used, and stays in the file.
+    const texts = Object.fromEntries(Object.entries(this.saved.settings).filter(([, value]) => typeof value === 'string'));
+    this.settings = { ...DEFAULT_SETTINGS, ...texts, apiKey: this.app.secretStorage.getSecret(SECRET) ?? '' };
     this.shown = { ...this.settings };
   }
 

@@ -9,6 +9,7 @@
 
 import { Notice, PluginSettingTab } from 'obsidian';
 import type { App, Plugin, Setting, SettingDefinitionItem } from 'obsidian';
+import { pressOnce } from './held-key';
 import { oldDownloadText } from './old-download';
 import type { OldDownload } from './old-download';
 
@@ -99,6 +100,7 @@ export class WritingBetterSettingTab extends PluginSettingTab {
                   b.setButtonText(next ? 'Forget all. No undo' : 'Forget all');
                 };
                 ask(false);
+                pressOnce(b.buttonEl);
                 b.buttonEl.addEventListener('blur', () => ask(false));
                 b.onClick(async () => {
                   if (!isSure) return ask(true);
@@ -122,7 +124,10 @@ export class WritingBetterSettingTab extends PluginSettingTab {
             desc: oldDownloadText(this.host.old, this.host.oldFolder()),
             aliases: ['download', 'embeddings', 'embeddinggemma', 'space'],
             render: (setting: Setting) => {
-              setting.addButton((b) => b.setButtonText('Open folder').onClick(() => this.host.openOld()));
+              setting.addButton((b) => {
+                pressOnce(b.buttonEl);
+                b.setButtonText('Open folder').onClick(() => this.host.openOld());
+              });
             },
           },
         ],

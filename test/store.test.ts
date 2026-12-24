@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { anchor } from '../src/locate';
-import { clearDone, coachingsFor, dismiss, emptyStore, isFresh, loadStore, adoptMoved, describeRemoval, describeReturn, donePart, lastRemoval, lastUndone, noteState, notesFor, putCoaching, redoReplacement, removePath, renamePath, restorePath, undoRemoval } from '../src/store';
+import { clearDone, coachingsFor, dismiss, emptyStore, isFresh, loadStore, adoptMoved, describeRemoval, describeReturn, donePart, lastRemoval, lastUndone, noteState, notesFor, putCoaching, readStore, redoReplacement, removePath, renamePath, restorePath, undoRemoval } from '../src/store';
 import type { Coaching, NoteStore, Removal, StoredNote } from '../src/store';
 
 const P1 = 'I walked to the harbour before dawn. It was a very important moment for me.';
@@ -317,6 +317,16 @@ test('data saved by 0.2.0 loads, and damaged history is dropped without the note
   const byPath = { 'a.md': [coaching(P1, [note('before dawn')])] };
   expect(loadStore({ byPath, outcomes: [] })).toEqual({ byPath, outcomes: [], removals: [], deleted: {}, gone: {}, moved: [] });
   expect(loadStore({ byPath, outcomes: [], removals: [null, { path: 3 }, 'x'], deleted: { 'b.md': 4 } })).toEqual({ byPath, outcomes: [], removals: [], deleted: {}, gone: {}, moved: [] });
+});
+
+test('a damaged Outcome does not stop the load of the notes', () => {
+  const whole = { byPath: { 'a.md': [{ paragraph: 'p', sayback: '', job: '', at: 1, notes: [{ id: '1', paragraph: 'p', quote: 'p', at: 1 }] }] }, objections: [{ note: '1', words: 'w', verdict: 'withdrawn', writer: 'right', quote: 'p', reason: 'r', by: 'm', about: 'x', at: 1 }] };
+  for (const note of [5, null, {}, [], true]) {
+    const lost = { note, at: Date.now(), outcome: 'rewritten', trace: { path: 'a.md', made: Date.now(), rows: 'x', quote: 'x' } };
+    const removal = { at: Date.now(), path: 'a.md', how: 'dismissed', coachings: [], logged: [lost] };
+    const store = loadStore({ ...whole, outcomes: [lost], removals: [removal] });
+    expect([notesFor(store, 'a.md').length, store.outcomes, store.removals[0]?.logged, readStore({ ...whole, outcomes: [lost] }).damaged]).toEqual([1, [], [], true]);
+  }
 });
 
 test('one damaged entry does not take the sound ones with it', () => {
