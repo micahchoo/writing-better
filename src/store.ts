@@ -23,11 +23,13 @@
 // anything: `stamp` in merge.ts compares the store before an act with the one
 // after. No import from "obsidian".
 
+import { asNote, awaySince, isAside, isAway, isHereName, namesOf, withAsides } from './asides';
+import type { Aside } from './asides';
 import type { EarlierLine } from './before';
 import type { CoachNote } from './coach';
 import type { Level } from './cards';
 import { anchor, currentParagraph, paragraphHolding, wholeParagraph, wordsOf } from './locate';
-import { REMOVAL_LIMIT, coachingKey, hash, isMarked, isStamp } from './merge';
+import { REMOVAL_LIMIT, coachingKey, hash, isMarked, isStamp, nextStamp, timeOf } from './merge';
 import type { Skipped } from './piece';
 
 /** When a record came to be and when it last changed: see merge.ts. */
@@ -84,6 +86,10 @@ export interface Coaching extends Stamped {
   isForgotten?: boolean;
   /** What a reader took from it before its last edit, oldest first. */
   was?: EarlierLine[];
+  /** What else the reader noticed. Absent before 0.8.0, and then nobody knows if there was more. `gone` says which ones the writer took away; their words stay here as long as an undo can want them. */
+  asides?: Aside[];
+  /** How many more things that cannot be shown. */
+  unshown?: number;
 }
 
 export interface Outcome extends Stamped {
@@ -118,6 +124,8 @@ export interface Removal extends Stamped {
   /** For `replaced`: the newer Coachings that took their place, and the run that made them. */
   made?: { paragraph: string; at: number }[];
   run?: number;
+  /** The Asides it took away, by the names in `gone`: see asides.ts. An act that took only Asides is not saved as a Removal: `asideActs` finds it. */
+  asides?: { name: string; quote: string }[];
 }
 
 /** A file went from one path to another, or a folder with all that is in it. */
@@ -203,6 +211,20 @@ export function coachingsFor(store: NoteStore, path: string): Coaching[] {
   return all.every(isWorthKeeping) ? all : all.filter(isWorthKeeping);
 }
 
+/** A Coaching without these Asides. */
+function lessAsides(c: Coaching, isOut: (a: Aside) => boolean): Coaching {
+  return c.asides?.some(isOut) ? { ...c, asides: c.asides.filter((a) => !isOut(a)), ...(c.notes.length ? {} : { emptied: true }) } : c;
+}
+
+const lessAway = (store: NoteStore, c: Coaching) => lessAsides(c, (a) => isAway(store, c, a));
+
+/** The same as the writer sees them: without the Asides that were taken away. */
+export function coachingsShown(store: NoteStore, path: string): Coaching[] {
+  const all = coachingsFor(store, path);
+  const shown = all.map((c) => lessAway(store, c));
+  return shown.every((c, i) => c === all[i]) ? all : shown.filter(isWorthKeeping);
+}
+
 export function notesFor(store: NoteStore, path: string): StoredNote[] {
   return coachingsFor(store, path).flatMap((c) => c.notes);
 }
@@ -243,13 +265,15 @@ function withPath(store: NoteStore, path: string, next: Coaching[], logged: Outc
  * same words: each note whose Quote is in this paragraph, and each done note
  * of a paragraph that became this one. An open note whose Quote stands
  * elsewhere stays, for its paragraph was split and nobody read that half
- * again. All that one run replaces is one Removal.
+ * again. The same holds for Asides. All that one run replaces is one Removal.
  */
-export function putCoaching(store: NoteStore, path: string, doc: string, coaching: Coaching, at: number, run = at): NoteStore {
+export function putCoaching(store: NoteStore, path: string, doc: string, said: Coaching, at: number, run = at): NoteStore {
+  const coaching = lessForgotten(store, said, at);
   const target = wholeParagraph(doc, coaching.paragraph)?.text ?? coaching.paragraph;
   const lost: Coaching[] = [];
   const kept: Coaching[] = [];
-  const left: StoredNote[] = [];
+  const left: { paragraph: string; at: number; notes: StoredNote[]; asides: Aside[] }[] = [];
+  const asides: NonNullable<Removal['asides']> = [];
   for (const c of coachingsFor(store, path)) {
     if (c.piece) {
       kept.push(c);
@@ -262,22 +286,32 @@ export function putCoaching(store: NoteStore, path: string, doc: string, coachin
       const span = anchor(n, doc);
       const holds = span && paragraphHolding(doc, span.from);
       if (span ? holds === target : same) replaced.push(n);
-      else if (same) left.push({ ...n, paragraph: holds ?? n.paragraph });
+      else if (same) left.push({ paragraph: holds ?? n.paragraph, at: n.at, notes: [{ ...n, paragraph: holds ?? n.paragraph }], asides: [] });
       else stay.push(n);
     }
-    if (same || replaced.length) lost.push({ ...c, notes: replaced });
+    const standing = (lessAway(store, c).asides ?? []).flatMap((a) => {
+      const span = anchor(asNote(c, a), doc);
+      const holds = span && paragraphHolding(doc, span.from);
+      return holds ? [{ a, holds }] : [];
+    });
+    const elsewhere = same ? standing.filter((s) => s.holds !== target) : [];
+    left.push(...elsewhere.map(({ a, holds }) => ({ paragraph: holds, at: c.at, notes: [], asides: [{ ...a }] })));
+    // A Coaching by 0.7.0 does not say what else there was, so it answers for no Aside.
+    const answered = same || !coaching.asides ? [] : standing.filter((s) => s.holds === target);
+    asides.push(...answered.map(({ a }) => ({ name: namesOf(c, a).here, quote: a.quote })));
+    if (same || replaced.length || answered.length) lost.push({ ...c, notes: replaced, ...(elsewhere.length ? { asides: c.asides?.filter((a) => !elsewhere.some((s) => s.a === a)) } : {}) });
     if (!same) kept.push(replaced.length ? withNotes(c, stay) : c);
   }
   const after = lastMove(store, path);
   let next = [...kept.filter(isWorthKeeping), placed(coaching, after)];
-  for (const n of left) {
-    const home = next.find((c) => c.paragraph === n.paragraph);
-    if (home) next = next.map((c) => (c === home ? withNotes(c, [...c.notes, n]) : c));
-    else next.push(placed<Coaching>({ paragraph: n.paragraph, sayback: '', job: '', at: n.at, notes: [n], carried: true }, after));
+  for (const l of left) {
+    const home = next.find((c) => c.paragraph === l.paragraph);
+    if (home) next = next.map((c) => (c === home ? joined(c, l.notes, l.asides) : c));
+    else next.push(placed<Coaching>({ paragraph: l.paragraph, sayback: '', job: '', at: l.at, notes: l.notes, ...(l.asides.length ? { asides: l.asides } : {}), carried: true }, after));
   }
   if (!lost.length) return withPath(store, path, next);
   const made = [{ paragraph: coaching.paragraph, at: coaching.at }];
-  return remove(store, path, { how: 'replaced', made, run }, next, lost, doc, at);
+  return remove(store, path, { how: 'replaced', made, run, ...(asides.length ? { asides } : {}) }, next, lost, doc, at);
 }
 
 /** Store a reading of the whole piece. It replaces the ones before it, as one Removal. */
@@ -319,23 +353,33 @@ function withNotes(c: Coaching, notes: StoredNote[]): Coaching {
   return c.notes.length && !notes.length ? { ...rest, notes, emptied: true } : { ...rest, notes };
 }
 
-const isWorthKeeping = (c: Coaching) => c.notes.length > 0 || !c.carried;
+/** The Coaching with these too, less what it has. */
+function joined(c: Coaching, notes: StoredNote[], asides: Aside[] = []): Coaching {
+  const more = asides.filter((a) => !c.asides?.some((b) => b.id === a.id));
+  const all = notes.length ? withNotes(c, [...c.notes, ...notes]) : c;
+  return more.length ? { ...all, asides: [...(c.asides ?? []), ...more] } : all;
+}
+
+const isWorthKeeping = (c: Coaching) => c.notes.length > 0 || !c.carried || !!c.asides?.length;
 
 /** Take `lost` out of the store, log it, and keep it for an undo. */
-function remove(store: NoteStore, path: string, act: Pick<Removal, 'how' | 'made' | 'run'>, next: Coaching[], lost: Coaching[], doc: string, at: number): NoteStore {
+function remove(store: NoteStore, path: string, act: Pick<Removal, 'how' | 'made' | 'run' | 'asides'>, next: Coaching[], lost: Coaching[], doc: string, at: number): NoteStore {
   const logged = lost.flatMap((c) => c.notes.map((n) => outcomeOf(n, doc, at, act.how === 'dismissed')));
   const last = lastRemoval(store, path);
-  const joined = last && act.run !== undefined && last.run === act.run ? last : null;
-  const removal: Removal = joined
-    ? { ...joined, at, coachings: [...joined.coachings, ...lost], logged: [...joined.logged, ...logged], made: [...(joined.made ?? []), ...(act.made ?? [])] }
+  const sameRun = last && act.run !== undefined && last.run === act.run ? last : null;
+  const asides = [...(sameRun?.asides ?? []), ...(act.asides ?? [])];
+  const removal: Removal = sameRun
+    ? { ...sameRun, at, coachings: [...sameRun.coachings, ...lost], logged: [...sameRun.logged, ...logged], made: [...(sameRun.made ?? []), ...(act.made ?? [])], ...(asides.length ? { asides } : {}) }
     : placed<Removal>({ ...act, path, at, coachings: lost, logged }, lastMove(store, path));
-  return keepRemoval({ ...withPath(store, path, next, logged), removals: store.removals.filter((r) => r !== joined) }, removal);
+  const gone = withAsides(store.gone, act.asides?.map((a) => a.name) ?? [], 'away');
+  return keepRemoval({ ...withPath(store, path, next, logged), gone, removals: store.removals.filter((r) => r !== sameRun) }, removal);
 }
 
 function keepRemoval(store: NoteStore, removal: Removal): NoteStore {
   return { ...store, removals: [...store.removals, removal].slice(-REMOVAL_LIMIT) };
 }
 
+/** Take a note away, or an Aside. */
 export function dismiss(store: NoteStore, path: string, id: string, doc: string, at: number): NoteStore {
   const lost: Coaching[] = [];
   const next = coachingsFor(store, path).map((c) => {
@@ -344,36 +388,50 @@ export function dismiss(store: NoteStore, path: string, id: string, doc: string,
     lost.push({ ...c, notes: [gone] });
     return withNotes(c, c.notes.filter((n) => n !== gone));
   });
-  return lost.length ? remove(store, path, { how: 'dismissed' }, next.filter(isWorthKeeping), lost, doc, at) : store;
+  if (lost.length) return remove(store, path, { how: 'dismissed' }, next.filter(isWorthKeeping), lost, doc, at);
+  // Two computers can each have a reading that says it.
+  const asides = coachingsShown(store, path).flatMap((c) => (c.asides ?? []).filter((a) => a.id === id).map((a) => ({ name: anchor(asNote(c, a), doc) ? a.id : namesOf(c, a).here, quote: a.quote })));
+  const each = asides.filter((a, i) => asides.findIndex((b) => b.name === a.name) === i);
+  return each.length ? { ...store, gone: withAsides(store.gone, each.map((a) => a.name), 'away') } : store;
 }
 
 /** With no open note left, a Coaching has nothing to say once its paragraph is not there as it was coached. */
-const isSaid = (c: Coaching, doc: string) => !c.piece && !doc.includes(c.paragraph) && !c.notes.some((n) => anchor(n, doc));
+const isSaid = (c: Coaching, doc: string) => !c.piece && !doc.includes(c.paragraph) && ![...c.notes, ...asideNotes(c)].some((n) => anchor(n, doc));
 
-/** What clearing would take: each Coaching with a note whose Quote is gone, or with nothing left to say. */
-export function donePart(coachings: Coaching[], doc: string): Coaching[] {
-  return coachings.flatMap((c) => {
+/** Its Asides in the form of notes. */
+export const asideNotes = (c: Coaching): StoredNote[] => c.asides?.map((a) => asNote(c, a)) ?? [];
+
+/** What clearing would take of what the writer sees: each Coaching with a note or an Aside whose Quote is gone, or with nothing left to say. */
+export function donePart(shown: Coaching[], doc: string): Coaching[] {
+  return shown.flatMap((c) => {
     const notes = c.notes.filter((n) => !anchor(n, doc));
-    return notes.length || isSaid(c, doc) ? [{ ...c, notes }] : [];
+    // Those of a Coaching that goes go with it, and come back with it.
+    const asides = c.asides?.filter((a) => !isSaid(c, doc) && !anchor(asNote(c, a), doc));
+    return notes.length || asides?.length || isSaid(c, doc) ? [{ ...c, notes, ...(asides ? { asides } : {}) }] : [];
   });
 }
 
 /** Remove the notes whose Quote is gone, and any Coaching with nothing left to say. */
 export function clearDone(store: NoteStore, path: string, doc: string, at: number): NoteStore {
   const all = coachingsFor(store, path);
-  const lost = donePart(all, doc);
-  if (!lost.length) return store;
-  const next = all.filter((c) => !isSaid(c, doc)).map((c) => (c.notes.every((n) => anchor(n, doc)) ? c : withNotes(c, c.notes.filter((n) => anchor(n, doc)))));
-  return remove(store, path, { how: 'cleared' }, next.filter(isWorthKeeping), lost, doc, at);
+  // One that was dismissed must not hold its Coaching here.
+  const said = new Set(all.filter((c) => isSaid(lessAway(store, c), doc)));
+  const asides = donePart(coachingsShown(store, path), doc).flatMap((c) => (c.asides ?? []).map((a) => ({ name: namesOf(c, a).here, quote: a.quote })));
+  const lost = all.map((c) => ({ was: c, less: { ...c, notes: c.notes.filter((n) => !anchor(n, doc)) } })).filter(({ was, less }) => less.notes.length || said.has(was)).map(({ less }) => less);
+  if (!lost.length) return asides.length ? { ...store, gone: withAsides(store.gone, asides.map((a) => a.name), 'away') } : store;
+  const next = all.filter((c) => !said.has(c)).map((c) => (c.notes.every((n) => anchor(n, doc)) ? c : withNotes(c, c.notes.filter((n) => anchor(n, doc)))));
+  return remove(store, path, { how: 'cleared', ...(asides.length ? { asides } : {}) }, next.filter(isWorthKeeping), lost, doc, at);
 }
 
 /** Put a Coaching back: into the one its paragraph has now, if there is one, else as itself. */
-function putBack(list: Coaching[], back: Coaching, doc: string): Coaching[] {
+function putBack(store: NoteStore, list: Coaching[], back: Coaching, doc: string): Coaching[] {
   const now = currentParagraph(doc, back.paragraph)?.text;
   const home = back.piece ? list.find((c) => coachingKey(c) === coachingKey(back)) : list.find((c) => c.paragraph === back.paragraph) ?? list.find((c) => c.paragraph === now);
   if (!home) return [...list, back];
   const missing = back.notes.filter((n) => !home.notes.some((m) => m.id === n.id));
-  return list.map((c) => (c === home && missing.length ? withNotes(c, [...c.notes, ...missing]) : c));
+  // Another reading can stand there. It gets what the writer had not taken away. The same reading has all that is still its own: the rest went to its other half.
+  const asides = coachingKey(home) === coachingKey(back) ? [] : lessAway(store, back).asides?.map((a) => ({ ...a }));
+  return list.map((c) => (c === home ? joined(c, missing, asides) : c));
 }
 
 /** The Coachings of all other paths, also of deleted files. */
@@ -417,8 +475,27 @@ function newest(store: NoteStore, path: string, isUndone: boolean): Removal | nu
   return null;
 }
 
+/** The acts that took only Asides out of this file, newest first, as Removals. What one act did has one stamp. */
+function asideActs(store: NoteStore, path: string): Removal[] {
+  const acts = new Map<string, Map<string, string>>();
+  for (const c of coachingsFor(store, path)) for (const a of c.asides ?? []) for (const name of Object.values(namesOf(c, a))) {
+    const v = awaySince(store, name);
+    if (v !== null) acts.set(v, (acts.get(v) ?? new Map<string, string>()).set(name, a.quote));
+  }
+  if (!acts.size) return [];
+  const listed = new Set(store.removals.filter((r) => r.asides && r.path === path && !isSpent(store, r)).flatMap((r) => r.asides?.map((a) => a.name) ?? []));
+  return [...acts].sort(([a], [b]) => (a < b ? 1 : -1)).flatMap(([v, names]) => {
+    const asides = [...names].filter(([name]) => !listed.has(name)).map(([name, quote]) => ({ name, quote }));
+    return asides.length ? [{ id: v, v, path, at: timeOf(v), how: asides.every((a) => isHereName(a.name)) ? 'cleared' : 'dismissed', coachings: [], logged: [], asides }] : [];
+  });
+}
+
 /** The newest removal in this file, which is what an undo would bring back. */
-export const lastRemoval = (store: NoteStore, path: string) => newest(store, path, false);
+export function lastRemoval(store: NoteStore, path: string): Removal | null {
+  const kept = newest(store, path, false);
+  const [act] = asideActs(store, path);
+  return act && (!kept || (act.v ?? '') > (kept.v ?? '')) ? act : kept;
+}
 
 /** The newer Coachings that the last undo of a replacement took out, which `redoReplacement` brings back. */
 export const lastUndone = (store: NoteStore, path: string) => newest(store, path, true);
@@ -438,8 +515,9 @@ export function undoRemoval(was: NoteStore, path: string, doc: string, at = Date
   const isNewer = (c: Coaching) => last.made?.some((m) => m.paragraph === c.paragraph && m.at === c.at) ?? false;
   const now = coachingsFor(store, path);
   const newer = now.filter(isNewer);
-  const together = returning.reduce((list, c) => putBack(list, c, doc), now.filter((c) => !isNewer(c)));
-  const undone = { ...withPath(store, path, together), outcomes, removals: store.removals.filter((r) => r !== last) };
+  const together = returning.reduce((list, c) => putBack(was, list, c, doc), now.filter((c) => !isNewer(c)));
+  const gone = withAsides(store.gone, last.asides?.map((a) => a.name) ?? [], 'back');
+  const undone = { ...withPath(store, path, together), gone, outcomes, removals: store.removals.filter((r) => r !== last) };
   return newer.length ? keepRemoval(undone, placed<Removal>({ path, at, how: 'undone', coachings: newer, logged: [] }, lastMove(store, path))) : undone;
 }
 
@@ -469,8 +547,8 @@ function shorten(quote: string): string {
 }
 
 /** What a clearing takes, in words: "2 done notes", or the summaries when no note goes. */
-export function describeDone(lost: Coaching[]): string {
-  const notes = lost.reduce((n, c) => n + c.notes.length, 0);
+export function describeDone(lost: Coaching[], asides = lost.reduce((n, c) => n + (c.asides?.length ?? 0), 0)): string {
+  const notes = lost.reduce((n, c) => n + c.notes.length, asides);
   if (notes) return `${notes} done ${notes === 1 ? 'note' : 'notes'}`;
   return `${lost.length} old ${lost.length === 1 ? 'summary' : 'summaries'}`;
 }
@@ -482,11 +560,11 @@ const isReading = (r: Removal) => r.coachings.length > 0 && r.coachings.every((c
 /** What was removed, by the words the writer saw. */
 export function describeRemoval(r: Removal): string {
   if (isReading(r)) return r.how === 'replaced' ? 'The new reading replaced the older one' : 'Removed the reading of the whole piece';
-  const [first, ...rest] = r.coachings.flatMap((c) => c.notes);
-  if (r.how === 'replaced') return first ? `The new coaching replaced ${counted(rest.length + 1, 'older')}` : `The new coaching replaced ${describeDone(r.coachings)}`;
-  if (!first) return `Cleared ${describeDone(r.coachings)}`;
+  const [first, ...rest] = [...r.coachings.flatMap((c) => c.notes), ...(r.asides ?? [])];
+  if (r.how === 'replaced') return first ? `The new coaching replaced ${counted(rest.length + 1, 'older')}` : `The new coaching replaced ${describeDone(r.coachings, 0)}`;
+  if (!first) return `Cleared ${describeDone(r.coachings, 0)}`;
   if (r.how === 'dismissed') return `Dismissed “${shorten(first.quote)}”`;
-  return `Cleared ${describeDone(r.coachings)}: “${shorten(first.quote)}”${rest.length ? ` and ${rest.length} more` : ''}`;
+  return `Cleared ${describeDone(r.coachings, r.asides?.length ?? 0)}: “${shorten(first.quote)}”${rest.length ? ` and ${rest.length} more` : ''}`;
 }
 
 const RETURNING: Record<Removal['how'], string> = { dismissed: '', cleared: 'cleared', replaced: 'older', undone: 'newer' };
@@ -494,9 +572,9 @@ const RETURNING: Record<Removal['how'], string> = { dismissed: '', cleared: 'cle
 /** The same things, named for bringing them back. */
 export function describeReturn(r: Removal): string {
   if (isReading(r)) return r.how === 'dismissed' ? 'the reading of the whole piece' : `the ${RETURNING[r.how]} reading`;
-  const notes = r.coachings.flatMap((c) => c.notes);
+  const notes = [...r.coachings.flatMap((c) => c.notes), ...(r.asides ?? [])];
   const [first] = notes;
-  if (!first) return r.how === 'undone' ? describeDone(r.coachings).replace('old', 'newer') : describeDone(r.coachings);
+  if (!first) return r.how === 'undone' ? describeDone(r.coachings, 0).replace('old', 'newer') : describeDone(r.coachings, 0);
   return r.how === 'dismissed' ? `“${shorten(first.quote)}”` : counted(notes.length, RETURNING[r.how]);
 }
 
@@ -673,7 +751,7 @@ export function restorePath(store: NoteStore, path: string, doc: string): NoteSt
   // The file can have gone and come back with its notes, and then the copies left here are of these.
   const isHere = (c: Coaching) => here.some((h) => originsOf(coachingKey(c)).includes(coachingKey(h)));
   const back = fits.filter((c) => !isHere(c)).map((c) => lessRemoved(store, c)).filter((c) => c !== null);
-  return { ...withPath(store, path, back.reduce((list, c) => putBack(list, c, doc), here)), deleted };
+  return { ...withPath(store, path, back.reduce((list, c) => putBack(store, list, c, doc), here)), deleted };
 }
 
 /** A copy less the notes that were removed from its original: all, or those removed before it was made. Null if nothing is left. */
@@ -681,7 +759,8 @@ function lessRemoved(store: NoteStore, c: Coaching, isAll = true): Coaching | nu
   if (!isCopy(c)) return c;
   const notes = c.notes.filter((n) => !isCopyName(n.id) || !isOriginGone(store, 'n', n.id, isAll ? undefined : n.v));
   if (!isOriginGone(store, 'c', coachingKey(c), isAll ? undefined : c.v)) return notes.length === c.notes.length ? c : withNotes(c, notes);
-  return notes.length ? { ...withNotes(c, notes), sayback: '', job: '', carried: true } : null;
+  const { asides: _asides, unshown: _unshown, ...rest } = withNotes(c, notes);
+  return notes.length ? { ...rest, sayback: '', job: '', carried: true } : null;
 }
 
 /**
@@ -769,12 +848,45 @@ export interface Loaded {
 /** The newest entries of `all`, by stamp. */
 const newestOf = <T>(all: T[], limit: number, stampOf: (x: T) => string): T[] => [...all].sort((a, b) => (stampOf(a) < stampOf(b) ? 1 : -1)).slice(0, limit);
 
+/** The Aside was taken away so long ago that nobody can undo it. Its name in `gone` is enough to keep it away. */
+const isForgotten = (store: NoteStore, c: Coaching, a: Aside, now: number) =>
+  Object.values(namesOf(c, a)).some((name) => now - timeOf(awaySince(store, name) ?? 'zzzzzzzzz') >= KEEP_MS);
+
+const lessForgotten = (store: NoteStore, c: Coaching, now: number) => lessAsides(c, (a) => isForgotten(store, c, a, now));
+
+/** The store without the words of those Asides. The record is stamped, so that a file that still has them does not bring them back. */
+export function forgetAsides(store: NoteStore, now: number): NoteStore {
+  const isOld = (key: string) => key.startsWith('a:') && now - timeOf(store.gone[key] ?? '') >= KEEP_MS;
+  if (!Object.keys(store.gone).some(isOld)) return store;
+  const less = (all: Coaching[]) => {
+    const next = all.map((c) => {
+      const l = lessForgotten(store, c, now);
+      return l === c ? c : { ...l, w: nextStamp(c) };
+    });
+    return next.some((c, i) => c !== all[i]) ? next : all;
+  };
+  let next = store;
+  for (const [path, all] of Object.entries(store.byPath)) {
+    const kept = less(all);
+    if (kept !== all) next = { ...next, byPath: { ...next.byPath, [path]: kept } };
+  }
+  for (const [path, d] of Object.entries(store.deleted)) {
+    const kept = less(d.coachings);
+    if (kept !== d.coachings) next = { ...next, deleted: { ...next.deleted, [path]: { ...d, coachings: kept } } };
+  }
+  const removals = store.removals.map((r) => {
+    const kept = less(r.coachings);
+    return kept === r.coachings ? r : { ...r, coachings: kept, w: nextStamp(r) };
+  });
+  return removals.some((r, i) => r !== store.removals[i]) ? { ...next, removals } : next;
+}
+
 /** The store less what is past its time. The same store if nothing is. Nobody removed it, so it leaves no trace. */
 export function tidy(store: NoteStore, now = Date.now()): NoteStore {
   const isInTime = (at: number) => now - at < KEEP_MS;
-  let next = store;
-  if (!store.removals.every((r) => isInTime(r.at))) next = { ...next, removals: store.removals.filter((r) => isInTime(r.at)) };
-  for (const [path, { at, coachings }] of Object.entries(store.deleted)) {
+  let next = forgetAsides(store, now);
+  if (!store.removals.every((r) => isInTime(r.at))) next = { ...next, removals: next.removals.filter((r) => isInTime(r.at)) };
+  for (const [path, { at, coachings }] of Object.entries(next.deleted)) {
     const kept = coachings.filter((c) => isInTime(c.held ?? at));
     if (kept.length < coachings.length) next = { ...next, deleted: withHeld(next.deleted, path, kept) };
   }
@@ -807,7 +919,16 @@ export function readStore(raw: unknown): Loaded {
   const object = (v: unknown) => (v === undefined ? {} : sound(v, isObject(v)) as Record<string, unknown> | null) ?? {};
   const list = (v: unknown) => (v === undefined ? [] : sound(v, Array.isArray(v)) as unknown[] | null) ?? [];
   const notes = (v: unknown) => list(v).filter((n): n is StoredNote => sound(n, isNote(n)) !== null);
-  const coachings = (v: unknown) => list(v).filter((c): c is Coaching => sound(c, isObject(c) && typeof c.paragraph === 'string' && Array.isArray(c.notes)) !== null).map((c) => ({ ...c, notes: notes(c.notes), ...(c.was === undefined ? {} : { was: list(c.was).filter((l): l is EarlierLine => sound(l, isObject(l) && typeof l.says === 'string' && typeof l.key === 'string' && typeof l.at === 'number') !== null) }) }));
+  /** One that is damaged is still one that the reader noticed, so it counts as one that cannot be shown. */
+  const asidesIn = ({ asides, unshown }: { asides?: unknown; unshown?: unknown }): Pick<Coaching, 'asides' | 'unshown'> => {
+    if (asides === undefined) return {};
+    const all: unknown[] = Array.isArray(asides) ? asides : [asides];
+    const kept = all.filter((a): a is Aside => sound(a, isAside(a)) !== null);
+    const known = unshown === undefined ? 0 : sound(unshown, typeof unshown === 'number' && unshown > 0) === null ? 1 : unshown as number;
+    const lost = known + all.length - kept.length;
+    return { asides: kept, ...(lost ? { unshown: lost } : {}) };
+  };
+  const coachings = (v: unknown) => list(v).filter((c): c is Coaching => sound(c, isObject(c) && typeof c.paragraph === 'string' && Array.isArray(c.notes)) !== null).map((c) => ({ ...c, notes: notes(c.notes), ...(c.was === undefined ? {} : { was: list(c.was).filter((l): l is EarlierLine => sound(l, isObject(l) && typeof l.says === 'string' && typeof l.key === 'string' && typeof l.at === 'number') !== null) }), ...asidesIn(c) }));
 
   const from = object(raw);
   sound(raw, !isObject(raw) || raw.byPath !== undefined);
@@ -822,7 +943,7 @@ export function readStore(raw: unknown): Loaded {
     for (const n of notes(all)) groups.set(n.paragraph, [...(groups.get(n.paragraph) ?? []), n]);
     store.byPath[path] = [...groups].map(([paragraph, own]) => ({ paragraph, sayback: '', job: '', at: own[0]?.at ?? 0, notes: own }));
   }
-  const isRemoval = (v: unknown): v is Removal => isObject(v) && typeof v.at === 'number' && Array.isArray(v.coachings) && typeof v.path === 'string' && Array.isArray(v.logged) && (v.made === undefined || Array.isArray(v.made));
+  const isRemoval = (v: unknown): v is Removal => isObject(v) && typeof v.at === 'number' && Array.isArray(v.coachings) && typeof v.path === 'string' && Array.isArray(v.logged) && (v.made === undefined || Array.isArray(v.made)) && (v.asides === undefined || (Array.isArray(v.asides) && v.asides.every((a) => isObject(a) && typeof a.name === 'string' && typeof a.quote === 'string')));
   store.removals = list(from.removals).filter((r): r is Removal => sound(r, isRemoval(r)) !== null)
     .map((r) => ({ ...r, coachings: coachings(r.coachings), logged: r.logged.filter((o) => sound(o, isObject(o)) !== null) }));
   for (const [path, held] of Object.entries(object(from.deleted))) {

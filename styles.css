@@ -126,6 +126,17 @@ a.wb-note-quote:hover { color: var(--text-normal); text-decoration: underline; }
 .wb-dismiss { flex: none; margin: -2px -4px 0 0; min-width: 24px; min-height: 24px; opacity: 0; }
 .wb-note:hover .wb-dismiss, .wb-note:focus-within .wb-dismiss, .wb-note.is-active .wb-dismiss { opacity: 1; }
 
+button.wb-asides-button { display: flex; align-items: flex-start; justify-content: flex-start; gap: var(--size-4-1); width: 100%; height: auto; min-height: 24px; margin-bottom: var(--size-4-1); padding: 2px 0; border: 0; box-shadow: none; background: none; color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.45; text-align: start; white-space: normal; cursor: var(--cursor-link); }
+button.wb-asides-button:hover { background: none; color: var(--text-normal); }
+button.wb-asides-button:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }
+.wb-asides-icon { flex: none; display: inline-flex; margin-top: 3px; }
+.wb-asides-icon svg { width: 14px; height: 14px; transition: transform 150ms ease-out; }
+.wb-asides-button[aria-expanded="true"] .wb-asides-icon svg { transform: rotate(90deg); }
+.wb-asides-hint { margin-bottom: var(--size-4-2); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; }
+.wb-asides .wb-note { --wb-c: var(--background-modifier-border-focus); overflow-wrap: anywhere; }
+.wb-older { margin: 0 var(--size-4-3) var(--size-4-6); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; }
+.wb-older.is-hidden { display: none; }
+
 .wb-parts-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .wb-parts { margin: var(--size-4-1) 0 0; padding-inline-start: 2em; color: var(--text-faint); font-size: var(--font-ui-small); }
 .wb-change { margin: var(--size-4-1) 0; padding-inline-start: var(--size-4-1); border-inline-start: 2px solid var(--background-modifier-border-focus); color: var(--text-muted); font-size: var(--font-ui-smaller); }

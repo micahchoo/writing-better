@@ -21,11 +21,12 @@
 //
 // No import from "obsidian"; every function returns a new store.
 
+import { NOW } from './asides';
 import type { Coaching, Move, NoteStore, Outcome, Removal, StoredNote } from './store';
 
 const STAMP = /^[0-9a-z]{9}-[0-9a-z]*$/;
 const stampAt = (ms: unknown, computer = '') => `${(typeof ms === 'number' && ms > 0 ? Math.floor(ms) : 0).toString(36).padStart(9, '0')}-${computer}`;
-const timeOf = (stamp: string) => parseInt(stamp, 36);
+export const timeOf = (stamp: string) => parseInt(stamp, 36);
 /**
  * For what a version without stamps did. When it did that, nobody knows, but
  * it was after all that its file had seen. Any act that somebody dated since
@@ -140,6 +141,9 @@ function stamps(x: { v?: string; w?: string }, at: unknown): { v: string; w: str
   const v = isStamp(x.v) ? x.v : stampAt(at);
   return { v, w: isStamp(x.w) && x.w > v ? x.w : v };
 }
+
+/** The least that is later than what this record says now, and the same on every computer. For what time does to it, and no person. */
+export const nextStamp = (x: { v?: string; w?: string; at: number }): string => justAfter(stamps(x, x.at).w);
 
 const bare = <T extends { v?: string; w?: string }>(x: T): T => {
   const { v: _v, w: _w, ...rest } = x;
@@ -346,6 +350,7 @@ export function stamp(prev: NoteStore, next: NoteStore, clock: Clock, outcomeLim
     else if (rec.had && !old.had) part.set(key, { ...old, had: true });
   }
   for (const [key, old] of was) if (old.says && !after.get(key)?.says) part.set(key, { v: now, w: now });
+  if (next.gone !== prev.gone) for (const key in next.gone) if (next.gone[key] === NOW) part.set(key, { v: now, w: now });
   if (!part.size) return { store: next, change: null };
 
   const mark = <T extends { v?: string; w?: string }>(key: string, x: T): T => {

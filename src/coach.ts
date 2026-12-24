@@ -2,6 +2,8 @@
 //
 // The model is a port, so this runs under a test with no server. No import from "obsidian".
 
+import { asidesOf } from './asides';
+import type { Aside } from './asides';
 import { cardForPrompt } from './cards';
 import type { Card, Family, Level } from './cards';
 import type { Finder } from './finder';
@@ -51,6 +53,10 @@ export interface Coached {
   notes: CoachNote[];
   /** Primary claims whose note the gate refused twice. */
   dropped: { claim: string; reason: string }[];
+  /** What else the reader noticed: the secondary claims, and those of `dropped`. */
+  asides: Aside[];
+  /** How many more there were that cannot be shown. */
+  unshown: number;
 }
 
 export type Stage = 'reading' | 'writing note';
@@ -97,7 +103,8 @@ export async function coachParagraph(
     readSchema(data.families),
     READ_TOKENS,
   ));
-  const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [] };
+  const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [], asides: [], unshown: 0 };
+  const left = reading.claims.filter((c) => c.severity !== 'primary');
 
   for (const claim of reading.claims.filter((c) => c.severity === 'primary')) {
     const offered = data.find({ paragraph: input.paragraph, claim: claim.claim, family: claim.family }).slice(0, OFFERED);
@@ -121,7 +128,9 @@ export async function coachParagraph(
       reason = verdict.ok ? '' : verdict.reason;
       messages.push({ role: 'assistant', content: JSON.stringify(raw) }, { role: 'user', content: retryUser(reason) });
     }
-    if (reason) out.dropped.push({ claim: claim.claim, reason });
+    if (!reason) continue;
+    out.dropped.push({ claim: claim.claim, reason });
+    left.push(claim);
   }
-  return out;
+  return { ...out, ...asidesOf(left, input.paragraph, input.original) };
 }

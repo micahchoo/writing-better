@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { asidesOf } from '../src/asides';
 import { merge } from '../src/merge';
 import { Saved } from '../src/saved';
-import { countNotes, dismiss, notesFor, putCoaching, undoRemoval } from '../src/store';
+import { coachingsShown, countNotes, dismiss, notesFor, putCoaching, undoRemoval } from '../src/store';
 import type { NoteStore, StoredNote } from '../src/store';
 
 const P = 'I walked to the harbour before dawn. It was a very important moment for me.';
@@ -530,6 +531,41 @@ describe('the file of this computer', () => {
     clock += 31 * 86_400_000;
     await a.start();
     expect([a.ids(), holds()]).toEqual([[second], false]);
+  });
+  test('the words of a dismissed Aside leave every file of the plugin after 30 days, also those that came from another computer, and then the files rest', async () => {
+    const [a, b] = [await new Computer('aaaaaa').start(), await new Computer('bbbbbb').start()];
+    const quote = 'It was a very important moment';
+    const { asides } = asidesOf([{ severity: 'secondary', level: 'line', family: 'economy', claim: 'why it matters is not said', quote }], P);
+    await a.act((s) => putCoaching(s, 'a.md', P, { id: 'r', paragraph: P, sayback: 's', job: '', at: clock, notes: [], asides }, clock));
+    const swap = async () => {
+      for (const [x, y] of [[a, b], [b, a]] as const) {
+        for (const f of y.disk.names(`notes-${x.name}`)) await y.disk.remove(f);
+        for (const f of [DATA, ...x.disk.names(`notes-${x.name}`)]) send(x, y, f);
+        await y.saved.look();
+      }
+    };
+    await swap();
+    await a.act((s) => dismiss(s, 'a.md', asides[0]?.id ?? '', P, clock));
+    await swap();
+    const holds = () => [a, b].flatMap((x) => [...x.disk.files].filter(([, f]) => f.text.includes('why it matters')).map(([path]) => path));
+    clock += 29 * 86_400_000;
+    await a.start();
+    await b.start();
+    expect(holds().length).toBeGreaterThan(3);
+    clock += 2 * 86_400_000;
+    // One computer looks first and tells the other, which then has a file of its own with the old words.
+    await a.saved.look();
+    await swap();
+    await a.start();
+    await b.start();
+    await swap();
+    expect(holds()).toEqual([]);
+    expect(coachingsShown(b.saved.store, 'a.md').map((c) => [c.asides, c.emptied])).toEqual([[[], true]]);
+    await swap();
+    const written = [a.disk.written, b.disk.written];
+    await swap();
+    await swap();
+    expect([a.disk.written, b.disk.written]).toEqual(written);
   });
   test('an API key that someone wrote in data.json goes to no other file', async () => {
     const a = new Computer('aaaaaa');

@@ -18,7 +18,7 @@ import type { Group, Whole } from './marks';
 import { coachingKey } from './merge';
 import { changeIn } from './outline';
 import { describeSkipped, partsNow } from './piece';
-import { describeDone, describeRemoval, describeReturn, donePart } from './store';
+import { asideNotes, describeDone, describeRemoval, describeReturn, donePart } from './store';
 import type { Coaching, Removal, StoredNote } from './store';
 
 export const VIEW_TYPE = 'writing-better-notes';
@@ -127,6 +127,7 @@ export class NotesView extends ItemView {
   private sentButton: HTMLElement | null = null;
   private hintEl: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
+  private olderEl: HTMLElement | null = null;
   /** What each group last drew, by its Coaching: two computers can each have coached one paragraph. A redraw that would draw the same is skipped. */
   private drawn = new Map<string, { key: string; el: HTMLElement }>();
   /** The note the list shows; null when it shows none. */
@@ -136,6 +137,8 @@ export class NotesView extends ItemView {
   private here: string | null = null;
   /** Paragraphs whose group the writer folded, by the paragraph's coached text. */
   private folded = new Set<string>();
+  /** Coachings of which the writer asked what else the reader noticed. */
+  private asked = new Set<string>();
 
   override async onOpen(): Promise<void> {
     const root = this.contentEl;
@@ -181,6 +184,7 @@ export class NotesView extends ItemView {
     this.hintEl = root.createDiv({ cls: 'wb-before-hint is-hidden', text: 'Which line is nearer to what you meant? The model can read one text in two ways, so a difference does not prove that your edit made it.' });
     this.listEl = root.createDiv({ cls: 'wb-list', attr: { tabindex: '-1' } });
     this.listEl.addEventListener('keydown', (e) => this.onKey(e));
+    this.olderEl = root.createDiv({ cls: 'wb-older is-hidden' });
     root.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || !this.host.removal()) return;
       e.preventDefault();
@@ -317,12 +321,14 @@ export class NotesView extends ItemView {
       if (path !== this.drawnPath) {
         this.emptyList(root, path);
         this.hintEl?.addClass('is-hidden');
+        this.olderEl?.addClass('is-hidden');
       }
       return;
     }
     const groups = cur && cur.text !== null ? groupsFor(cur.coachings, cur.text) : [];
     const wholes = cur && cur.text !== null ? wholesFor(cur.coachings) : [];
     this.hintEl?.toggleClass('is-hidden', !groups.some((g) => g.coaching.was?.length));
+    this.renderOlder(groups.filter((g) => !g.coaching.asides && !g.coaching.carried && g.from !== null).length);
     if (!groups.length && !wholes.length) {
       if (path === this.drawnPath && root.firstElementChild?.hasClass('wb-empty')) return;
       const refocus = this.keepFocus(root);
@@ -347,7 +353,7 @@ export class NotesView extends ItemView {
         const isHere = partsNow(w.piece.parts, cur?.text ?? '').map((at) => at !== null);
         return { coaching: w, key: JSON.stringify([isChanged, isHere]), draw: () => this.drawWhole(w, isChanged, isHere) };
       }),
-      ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.notes.map((n) => [n.note.id, n.state])]), draw: () => this.drawGroup(g) })),
+      ...groups.map((g) => ({ coaching: g.coaching, key: JSON.stringify([g.coaching.sayback, g.isChanged, g.coaching.was?.map((l) => l.key), groupStatus(g), g.coaching.unshown, [g.notes, g.asides].map((all) => all.map((n) => [n.note.id, n.state]))]), draw: () => this.drawGroup(g) })),
     ];
     const els = items.map(({ coaching, key, draw }) => {
       const id = coachingKey(coaching);
@@ -360,6 +366,13 @@ export class NotesView extends ItemView {
     for (const { el } of stale.values()) el.remove();
     for (const [i, el] of els.entries()) if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
     refocus();
+  }
+
+  /** Silence would say that nothing was left out, and of these nobody knows. */
+  private renderOlder(n: number): void {
+    this.olderEl?.toggleClass('is-hidden', !n);
+    const text = n ? `${n === 1 ? 'One paragraph was' : `${n} paragraphs were`} coached by version 0.7.0 or earlier. It did not keep what else the reader noticed. To see that, coach a paragraph again.` : '';
+    if (this.olderEl?.getText() !== text) this.olderEl?.setText(text);
   }
 
   private emptyList(root: HTMLElement, path: string | null): void {
@@ -459,7 +472,40 @@ export class NotesView extends ItemView {
 
     const body = group.createDiv({ cls: 'wb-group-body' });
     for (const { note: n, state } of g.notes) this.drawNote(body, n, state);
+    this.drawAsides(body, g);
     return group;
+  }
+
+  /** How many more things the reader noticed. What they are, when the writer asks: it is all here, and nothing is sent. */
+  private drawAsides(parent: HTMLElement, { coaching, asides }: Group): void {
+    const unshown = coaching.unshown ?? 0;
+    const things = (n: number) => `${n} more ${n === 1 ? 'thing' : 'things'}`;
+    const hidden = unshown ? `The reader noticed ${things(unshown)} that cannot be shown here.` : '';
+    if (!asides.length) {
+      if (hidden) parent.createDiv({ cls: 'wb-asides-hint', text: hidden });
+      return;
+    }
+    const open = asides.filter((a) => a.state === 'open').length;
+    const id = coachingKey(coaching);
+    const button = parent.createEl('button', { cls: 'wb-asides-button' });
+    setIcon(button.createSpan({ cls: 'wb-asides-icon' }), 'chevron-right');
+    button.createSpan({ text: open ? `The reader noticed ${things(open)}` : `You rewrote the words of ${things(asides.length)}` });
+    const list = parent.createDiv({ cls: 'wb-asides' });
+    const draw = () => {
+      const isOpen = this.asked.has(id);
+      button.setAttr('aria-expanded', String(isOpen));
+      list.empty();
+      if (!isOpen) return;
+      list.createDiv({ cls: 'wb-asides-hint', text: 'In the reader’s words, with no edit to try. These are wrong or trivial more often than notes are, so check them against your text.' });
+      const mains = new Set(coaching.asides?.filter((a) => a.isMain).map((a) => a.id));
+      for (const { note, state } of asides) this.drawNote(list, note, state, mains.has(note.id));
+      if (hidden) list.createDiv({ cls: 'wb-asides-hint', text: hidden });
+    };
+    button.addEventListener('click', () => {
+      if (!this.asked.delete(id)) this.asked.add(id);
+      draw();
+    });
+    draw();
   }
 
   /** The older lines, under the new one. No word on which is better: the writer knows what was meant. */
@@ -478,7 +524,7 @@ export class NotesView extends ItemView {
     }
   }
 
-  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone'): void {
+  private drawNote(parent: HTMLElement, n: StoredNote, state: 'open' | 'rewritten' | 'gone', isMainAside = false): void {
     const card = parent.createDiv({ cls: `wb-note is-${state === 'open' ? 'open' : 'done'}`, attr: { tabindex: '0' } });
     card.dataset.note = n.id;
     card.addEventListener('focus', () => this.host.select(n.id));
@@ -497,11 +543,12 @@ export class NotesView extends ItemView {
       const done = card.createDiv({ cls: 'wb-note-done' });
       setIcon(done.createSpan({ cls: 'wb-note-done-icon' }), 'check');
       done.createSpan({ text: state === 'rewritten' ? 'Rewritten' : 'The paragraph is gone' });
-      card.createDiv({ cls: 'wb-note-move', text: n.move });
+      card.createDiv({ cls: 'wb-note-move', text: n.move || n.diagnosis });
       return;
     }
     card.createDiv({ cls: 'wb-note-diagnosis', text: n.diagnosis });
-    card.createDiv({ cls: 'wb-note-move', text: n.move });
+    if (n.move) card.createDiv({ cls: 'wb-note-move', text: n.move });
+    if (isMainAside) card.createDiv({ cls: 'wb-note-diagnosis', text: 'This is a main problem to the reader, but the model wrote no usable note on it.' });
     if (n.check) {
       const check = card.createEl('details', { cls: 'wb-note-check' });
       check.createEl('summary', { text: 'How to tell it worked' });
@@ -527,7 +574,7 @@ export class NotesView extends ItemView {
       all[e.key === 'ArrowDown' ? Math.min(i + 1, all.length - 1) : Math.max(i - 1, 0)]?.focus();
     } else if (e.key === 'Enter') {
       const cur = this.host.current();
-      const n = cur?.coachings.flatMap((c) => c.notes).find((x) => x.id === id);
+      const n = cur?.coachings.flatMap((c) => [...c.notes, ...asideNotes(c)]).find((x) => x.id === id);
       if (n && card.hasClass('is-open')) this.host.reveal(n);
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       this.host.dismiss(id);

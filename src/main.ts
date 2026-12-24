@@ -34,7 +34,7 @@ import { DEFAULT_SETTINGS, WritingBetterSettingTab } from './settings';
 import type { WritingBetterSettings } from './settings';
 import { SentText } from './sent-text';
 import type { ToSend } from './sent-text';
-import { adoptMoved, beforeMoves, clearDone, coachingsFor, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, isFresh, joinCopies, lastRemoval, lastUndone, leftBehind, putCoaching, putReading, redoReplacement, removePath, renameFolder, renamePath, restorePath, undoRemoval } from './store';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
 import { notCoached, notSent, unclearText } from './unclear-text';
@@ -734,7 +734,7 @@ export default class WritingBetterPlugin extends Plugin {
           done++;
           this.setRun({ done });
           // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
-          const coaching = withBefore(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes, by: cfg.model });
+          const coaching = withBefore(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes, by: cfg.model, asides: r.asides, ...(r.unshown ? { unshown: r.unshown } : {}) });
           await this.update(putCoaching(this.store, file.path, text, coaching, now, run));
         }
       },
@@ -941,9 +941,9 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   private show(back: Removal): void {
-    const [first] = back.coachings.flatMap((c) => c.notes);
+    const first = back.coachings.flatMap((c) => c.notes)[0]?.id ?? back.asides?.[0]?.name.split('@')[0];
     const panels = this.panels();
-    if (first) for (const view of panels) view.showNote(first.id);
+    if (first !== undefined) for (const view of panels) view.showNote(first);
     if (!panels.length) new Notice(`Brought back ${describeReturn(back)}.`);
   }
 
@@ -998,7 +998,7 @@ export default class WritingBetterPlugin extends Plugin {
     const view = this.followedView();
     const text = view ? this.editorText(view) : this.closed?.file === file ? this.closed.text : null;
     if (text === null) void this.catchUp(file);
-    return { path: file.path, basename: file.basename, text, coachings: coachingsFor(this.store, file.path) };
+    return { path: file.path, basename: file.basename, text, coachings: coachingsShown(this.store, file.path) };
   }
 
   /** Draw the panel again as soon as the followed note's text can be had. */

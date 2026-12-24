@@ -27,7 +27,7 @@ import { Clock, heldIn, merge, mergeUnstamped, missingFrom, stamp } from './merg
 import type { Held } from './merge';
 import { changeSettings, heldBeside, joinSettings, lacksSettings, plainSettings, writeSettings } from './setting-merge';
 import type { Dated, Settings } from './setting-merge';
-import { OUTCOME_LIMIT, countNotes, emptyStore, readStore, tidy } from './store';
+import { OUTCOME_LIMIT, countNotes, emptyStore, forgetAsides, readStore, tidy } from './store';
 import type { NoteStore } from './store';
 
 type Disk = Pick<DataAdapter, 'read' | 'write' | 'append' | 'copy' | 'stat' | 'list' | 'remove'>;
@@ -456,7 +456,11 @@ export class Saved {
     const all = merge(...stores);
     // It can still have the text of notes that were removed longer ago than they are kept.
     const store = tidy(all, this.now());
-    if (store !== all) isStale = true;
+    const hasOldWords = (s: NoteStore) => {
+      const known = { ...s, gone: store.gone };
+      return forgetAsides(known, this.now()) !== known;
+    };
+    if (store !== all || stores.some(hasOldWords)) isStale = true;
     if (bytes > SPARE_BYTES && bytes > 2 * JSON.stringify(store).length + SPARE_BYTES) isStale = true;
     return { store, dated, files, unread, isStale };
   }

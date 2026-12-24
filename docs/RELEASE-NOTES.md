@@ -1,26 +1,22 @@
-See what a reader took from a paragraph before your edit, and what a reader takes now.
+See what else the reader noticed in a paragraph.
 
-- **Coach a paragraph again after you changed it, and the panel shows two lines:** what a reader takes from it now, and below that what a reader took before the edit. You decide which one is nearer to what you meant. The plugin gives no score, and does not say that a text got better.
-- **If you changed the text and did not coach it again, the panel says so.** It shows “Read before the text changed”. Version 0.6.0 went on to say “Reads well. Nothing to note.” about the new text, which nobody had read.
-- **A paragraph that you made longer is the same paragraph.** In 0.6.0, if you added a sentence and coached again, the older reading stayed in the panel as if it were of another paragraph. If the sentence was at the beginning, **Coach this paragraph again** said that the paragraph is no longer in the note. Now the new reading replaces the older one, and **Undo** brings it back.
-- **Text in Hindi, Marathi, Malayalam, Kannada, Arabic with vowel signs, Chinese, Japanese and Thai is compared better.** Version 0.6.0 cut Hindi words at each vowel sign, so it could take one paragraph for another. In Chinese and Japanese, it could lose a paragraph after a few small changes.
-- **You can remove the older line** with the × beside it. There is no undo for that.
-
-Nothing more is sent than before. An edit sends nothing, and the older line and the older text do not go to the model.
+- **A line below the notes says how many more things the reader noticed.** Choose it to see them: your words, and what they do to a reader. Until now the plugin threw these away and did not tell you.
+- **Nothing is sent to show them.** The model says them in the answer that it gives anyway. The plugin makes the same requests as version 0.7.0, and the first notes are the same.
+- **“Reads well. Nothing to note.” now stands only where the reader named no problem.** Version 0.7.0 also said it when the reader had noticed something smaller, and when the model wrote no usable note on a main problem. You now see that main problem too, in the reader's words.
+- **Dismiss, Undo and Clear done notes work for them as for notes.** One that you dismissed stays away, also on your other computers, and also when you coach the same text again and the model says the same.
 
 What to know:
 
-- **A difference between the two lines does not prove that your edit made it.** A model can read one text in two ways. We did not measure how much, so the panel tells you this and says nothing about the two lines.
-- **The plugin shows an older line only if the older words show that it is the same paragraph.** Eight words in a row must be left, and no other paragraph in the note may be like it. We tried this with random edits on invented texts in nine languages. None of about 81,000 older lines stood below a wrong paragraph. The price is that lines are missing. Of the older lines that could stand there, 20 of 100 were missing in English prose, 24 to 38 in Hindi, Marathi, Malayalam, Kannada, Arabic and Japanese, and 45 in Chinese and Thai. In diaries where each day follows one pattern, almost all were missing, and in other runs 2 of 137 that were shown were wrong. Many of these edits were large, such as a split. The README has a table.
-- **The first comparison needs a reading made with this version.** Coach a paragraph once before you edit it.
-- **What is kept:** the older line, its date and the name of the model, at most three for a paragraph. Not your older words.
-- **An older line can tell what you have since cut or hidden.** If you put a new comment in the paragraph and coach it again, the older line is not shown. If you only cut the words, or put the comment in another place, it is. The × removes it from the panel. The older reading stays in the plugin's files for up to 30 days, so that **Undo** can bring it back.
-- If you use two computers, a line that you removed can come back in two cases. The README names them.
+- **They name no edit to try.** They are the words of the reader, without a note. The editor does not mark them.
+- **They are wrong or trivial more often than notes, so check them.** Of 45 written by a small Claude model, one Claude judge found 39 true and 34 useful, and a second, independent one found 37 and 35; our rule was at least 80% true and 60% useful. On paragraphs from published books, 4 of 9 were true. We did not measure this with a model that runs on your computer, or in a language other than English.
+- **For paragraphs that you coached with version 0.7.0 or earlier, nobody knows what else there was.** The panel says so once, at the end. If such a paragraph has no notes, it now says “No notes.” Coach the paragraph again to see more.
+- If you coach a paragraph again, the things from the older reading go with it. **Undo** brings them back.
+- The words of one that you dismissed stay in the plugin folder for 30 days, for **Undo**, as for a note.
+- If something cannot be shown, for example because its quote is not in your text, the panel says only that there was one.
 - This is for paragraphs, not for **Read the whole piece**.
-- We do not know if the two lines help a writer. We did not test that, and we tested with a stand-in for the language model, not with a real one.
 
-Your writing notes and settings load as before. Version 0.6.0 can still open them and keeps the older lines, but does not show them.
+Your writing notes and settings load as before. Version 0.7.0 can still open them. It keeps what else the reader noticed, but does not show it.
 
-Tested in Obsidian 1.16 on Linux. Not tested on Windows and macOS.
+Tested in Obsidian 1.16 on Linux, with a stand-in for the language model. Not tested on Windows and macOS.
 
 Needs Obsidian 1.13 on desktop and a language model server with an OpenAI-compatible API, such as Ollama, with a context of 4096 tokens or more.

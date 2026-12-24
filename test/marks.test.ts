@@ -68,7 +68,10 @@ describe('groupStatus says what is true', () => {
     expect(status(coaching(P1, [note('gone words')]))).toBe('You rewrote the words of its note.');
     expect(status(coaching(P1, [note('gone words'), note('lost words')]))).toBe('You rewrote the words of all 2 notes.');
     expect(status({ ...coaching(P1, []), emptied: true })).toBe('No notes left.');
-    expect(status(coaching(P1, []))).toBe('Reads well. Nothing to note.');
+    expect(status({ ...coaching(P1, []), asides: [] })).toBe('Reads well. Nothing to note.');
+    expect(status({ ...coaching(P1, []), asides: [], unshown: 1 })).toBe('No main notes.');
+    // A reading by 0.7.0 or earlier: whether there was more, nobody knows.
+    expect(status(coaching(P1, []))).toBe('No notes.');
     expect(status(coaching(P1, []), 'Unrelated.')).toBe('This paragraph is no longer in the note.');
   });
 });

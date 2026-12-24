@@ -4,7 +4,7 @@
 
 import type { Level } from './cards';
 import { anchor, currentParagraph, wholeParagraph } from './locate';
-import { noteState } from './store';
+import { asideNotes, noteState } from './store';
 import type { Coaching, NoteState, PieceRecord, StoredNote } from './store';
 
 export interface Mark {
@@ -40,7 +40,8 @@ export function marksFor(coachings: Coaching[], doc: string, active: string | nu
     // Two computers can each have coached one paragraph.
     const same = home && badges.find((b) => b.from === home.from);
     if (same) same.count += count;
-    else if (home) badges.push({ from: home.from, count });
+    // Nobody read this half of a split paragraph again, so it gets no tick.
+    else if (home && (c.notes.length || !c.carried)) badges.push({ from: home.from, count });
   }
   marks.sort((a, b) => a.from - b.from);
   badges.sort((a, b) => a.from - b.from);
@@ -65,7 +66,12 @@ export function groupStatus(g: Group): string {
   if (open) return `${open} ${open === 1 ? 'note' : 'notes'}${g.isChanged ? '. Read before the text changed.' : ''}`;
   if (g.notes.length) return g.notes.length === 1 ? 'You rewrote the words of its note.' : `You rewrote the words of all ${g.notes.length} notes.`;
   if (g.isChanged) return 'Read before the text changed.';
-  return g.coaching.emptied ? 'No notes left.' : 'Reads well. Nothing to note.';
+  const { emptied, asides, unshown } = g.coaching;
+  if (emptied) return 'No notes left.';
+  if (g.coaching.carried) return 'Read before the text changed.';
+  // Before 0.8.0 a paragraph could have more to it, and nobody kept that.
+  if (!asides) return 'No notes.';
+  return asides.length || unshown ? 'No main notes.' : 'Reads well. Nothing to note.';
 }
 
 const LEVEL_ORDER: Record<Level, number> = { idea: 0, structure: 1, line: 2 };
@@ -77,6 +83,8 @@ export interface Group {
   /** Its paragraph does not read as it did when it was coached. */
   isChanged: boolean;
   notes: { note: StoredNote; state: NoteState }[];
+  /** What else the reader noticed, in the same order. */
+  asides: { note: StoredNote; state: NoteState }[];
 }
 
 /**
@@ -86,10 +94,11 @@ export interface Group {
  */
 export function groupsFor(coachings: Coaching[], doc: string): Group[] {
   const groups = coachings.filter((c) => !c.piece).map((coaching) => {
-    const notes = coaching.notes.map((note) => ({ note, state: noteState(note, doc), at: anchor(note, doc)?.from ?? Infinity }));
-    notes.sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at);
+    const inOrder = (all: StoredNote[]) => all.map((note) => ({ note, state: noteState(note, doc), at: anchor(note, doc)?.from ?? Infinity }))
+      .sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at)
+      .map(({ note, state }) => ({ note, state }));
     const now = wholeParagraph(doc, coaching.paragraph);
-    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: notes.map(({ note, state }) => ({ note, state })) };
+    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes), asides: inOrder(asideNotes(coaching)) };
   });
   return groups.sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
 }

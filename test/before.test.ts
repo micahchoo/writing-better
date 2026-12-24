@@ -16,7 +16,7 @@ let now = 0;
 /** Coaches one paragraph as the plugin does. */
 function coach(s: NoteStore, doc: string, paragraph: string, says: string, by = 'm', path = 'a.md'): NoteStore {
   const at = ++now;
-  return putCoaching(s, path, doc, withBefore(s, path, doc, { id: `c${at}`, paragraph, sayback: says, job: '', at, notes: [], by }), at);
+  return putCoaching(s, path, doc, withBefore(s, path, doc, { id: `c${at}`, paragraph, sayback: says, job: '', at, notes: [], by, asides: [] }), at);
 }
 const seen = (s: NoteStore, path = 'a.md') => coachingsFor(s, path).map((c) => [c.sayback, ...(c.was ?? []).map((l) => l.says)]);
 

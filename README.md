@@ -11,6 +11,7 @@ An editor's notes on your paragraphs. It points at the words a reader stumbles o
 - **Names one edit.** A note says what the words do to a reader, then names one edit to try first. The edit comes from a bank of 170 craft cards.
 - **Shows both lines after an edit.** Coach a paragraph again after you changed it, and the panel shows what a reader took from it before the edit, below what a reader takes now.
 - **Shows what each part tells a reader, if you ask.** One short line for each part of the whole note, so that you can compare it with what you meant.
+- **Says how much it left out.** If the reader noticed more than the notes tell you, one line below them says how many things. Choose the line to see them. Nothing is sent for that.
 - **Stays quiet when a paragraph works.** A paragraph with nothing to fix gets its summary and no notes.
 - **Never writes your prose.** A code check refuses any note that gives you a replacement sentence. The words stay yours.
 - **Runs on your machine.** It uses a language model on a server you choose, such as Ollama. The search for the craft cards is part of the plugin and needs no download.
@@ -27,6 +28,30 @@ You need a language model server. If you have none, install [Ollama](https://oll
 To coach a whole note, run **Coach this note**. It skips any paragraph it has already coached and not changed since, so you can run it again after you edit. **Stop** ends a run at once. A paragraph that is hidden is not coached. At the end, the panel says how many were left out and why.
 
 ![Hovering a marked phrase, going to it from the panel, and rewriting it: the note turns into "Rewritten".](https://raw.githubusercontent.com/micahchoo/writing-better/0.2.0/docs/rewrite.gif)
+
+## What else the reader noticed
+
+For each paragraph, the language model names up to four problems and says which are the main ones, two at most. The plugin asks for a note on each main problem. In version 0.7.0 and earlier it threw the others away and did not tell you. It could even say “Reads well. Nothing to note.” about them.
+
+Now a line below the notes says, for example, **The reader noticed 2 more things**. Choose it to see them, and choose it again to hide them.
+
+- **Nothing is sent.** The model said these things in the same answer. The notes are the same as before, and there is no request more.
+- **Each one has your words and what they do to a reader.** It names no edit. The editor does not mark its words, but a click on the quote goes to them.
+- **Check them against your text.** In our test of 45, one judge found 39 true and 34 useful, and a second, independent judge found 37 true and 35 useful. We had asked for at least 80% true and 60% useful. In paragraphs from published books, only 4 of 9 were true. The words came from a small Claude model, not from a model that runs on your computer, and both judges were Claude models too. With your model it can be better or worse.
+- **“This is a main problem to the reader”** stands below one for which the model wrote no usable note. The plugin refuses a note if its quote is not in your text, or if it writes a sentence for you.
+
+| What the panel says | What it means |
+| --- | --- |
+| Reads well. Nothing to note. | The reader named no problem. |
+| No main notes. | There is no note, but there is more to see in the line below. |
+| Notes, and no line below them | The reader named nothing else, or you removed the rest. |
+| The reader noticed 1 more thing that cannot be shown here. | Its quote is not in your text or stands there twice, it writes a sentence for you, the model named more than eight, or the saved data was damaged. |
+| You rewrote the words of 2 more things. | You changed the words that they were about. |
+| No notes. | Version 0.7.0 or earlier coached it and found nothing for a note. That version did not keep what else there was. Coach the paragraph again to see it. |
+
+**×** dismisses one, and **Undo** brings it back. One that you dismissed stays away, also if you coach the same text again and the model says the same. If another note has the same paragraph, it stays away there too, and you can also bring it back from there. If you changed the paragraph, or the model uses other words, it can come again. **Clear done notes** also takes the ones whose words you rewrote. If you coach a paragraph again, the ones from the older reading go with that reading, and **Undo** brings them back. If you split a paragraph and coach one half, those about the other half stay, as notes do.
+
+The words of one that you dismissed or cleared stay in the plugin folder for 30 days, for **Undo**. Then they go when Obsidian starts, as for a note. Only a short code and a date stay, so that it does not come back.
 
 ## Before and after your edit
 
@@ -120,7 +145,7 @@ Headings, lists, tags and the words of links are read. The title of the note is 
 | Check | How to tell, without the coach, whether the edit worked. |
 | Level | Idea, structure or line. An idea note comes first, because a line edit assumes the idea is settled. |
 
-The marks in the editor take their colour from the Level. A number beside each coached paragraph counts its open notes, and a tick means it has no open notes.
+The marks in the editor take their colour from the Level. A number beside each coached paragraph counts its open notes, and a tick means it has no open notes. What else the reader noticed is not counted there.
 
 When you change the quoted words, the note shows **Rewritten**. To remove those notes, open the panel's **More** menu and choose **Clear done notes**. The menu item says how many will go.
 
@@ -160,6 +185,10 @@ Give the sync tool time to finish before you continue on another computer. If tw
 
 Version 0.3.0 opens the same data. What you remove, bring back or set there counts on the other computers too. But 0.3.0 does not write down when you did it. So a change on a computer with 0.4.0 counts over it, if 0.3.0 had not seen that change. If the plugin cannot know whether 0.3.0 removed a note or brought it back, it keeps the note. An old `data.json` from 0.3.0 can thus show a note again that you dismissed in 0.3.0. Dismiss it once more.
 
+### If one computer still has 0.7.0
+
+Version 0.7.0 opens the same data and keeps what else the reader noticed, but does not show it. A reading that you make in 0.7.0 has nothing of it. What you dismissed here stays away here, and only this version can bring it back. If you clear notes and such things together, 0.7.0 can bring back the notes, and this version then the rest. Files that 0.7.0 wrote on its computer can keep the words of a dismissed one for longer than 30 days.
+
 ### If one computer still has 0.6.0
 
 Version 0.6.0 opens the same data. It shows only the new line, and it keeps the older one for the computers with this version. A reading that you make in 0.6.0 has no older line.
@@ -193,7 +222,7 @@ To start again with no notes, turn the plugin off, then delete `data.json` and t
 | Hover a mark | Shows the diagnosis and the move. |
 | Click a mark | Selects its note in the panel. |
 | Click a quote in the panel | Selects the words in the editor. |
-| ↑ and ↓ in the panel | Move between notes. |
+| ↑ and ↓ in the panel | Move between notes, and between the other things that the reader noticed while you show them. |
 | Enter / Delete in the panel | Go to the words / dismiss the note. |
 | Ctrl+Z (Cmd+Z on a Mac) in the panel | Bring back what you last dismissed, cleared or replaced in this note. |
 | Coach again (↻ on a group) | Coaches that one paragraph afresh. If you changed it, the older line stays below the new one. |
@@ -236,10 +265,11 @@ If a sync tool copies the plugin's folder to other computers, install 0.5.0 on t
 - The plugin sends text only to the model that is named in the settings, also when the server has only one other model.
 - Ollama can offer cloud models. These do not run on your computer: Ollama sends your text on. The plugin knows a cloud model only by its name, and marks each name with "cloud" in it. If you copied a cloud model to a name without that word, the plugin cannot tell.
 - The writing notes, with the paragraph each one is about, and the lines on what each part tells a reader, are kept in the plugin's folder in your vault. So are the ones you removed in the last 30 days. A sync tool that copies that folder copies them. The plugin never writes to your notes.
+- What else the reader noticed is kept with the reading: the reader's sentence and your words that it is about, eight at most for each paragraph.
 - With each paragraph that you coach, the plugin keeps the name of the model, and if another paragraph in the note was like it. If you coached it again after an edit, it also keeps the line from before the edit with its date and its model: at most three such lines, for as long as the new reading stays. It does not keep your older words with them.
 - Your older words themselves are kept as before: in the readings that you replaced or removed, for up to 30 days, so that you can bring them back. The older reader's line is kept there too. This is also true when you put words in a comment. **×** beside **Before the edit** does not remove those readings.
 - What you remove can stay longer in the `notes-….jsonl` files, until the plugin writes them anew. It does that when Obsidian starts and there are eight of them, or when they hold something that is past its 30 days. To remove all of it at once, see the end of **If a file is damaged**.
-- The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
+- The plugin also keeps a short code and a date for the last 10,000 writing notes and summaries that you removed, so that another computer does not bring them back. The same is true for the other things that the reader noticed and you dismissed. It also keeps the old and new names of the last 1000 files and folders that you renamed in Obsidian. A folder counts as one.
 - The API key is not in these files. Obsidian keeps it on this device.
 
 ## Requirements
