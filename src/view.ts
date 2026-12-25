@@ -26,6 +26,8 @@ import { cardOfKind } from './own-cards';
 import type { OwnCards } from './own-cards';
 import { describeSkipped, partsNow } from './piece';
 import { asideNotes, describeDone, describeRemoval, describeReturn, donePart, shorten } from './store';
+import { guardSecondPress } from './second-press';
+import { Still } from './still';
 import type { Coaching, NoteState, Removal, StoredNote } from './store';
 import type { Rewritten } from './traces';
 
@@ -39,7 +41,17 @@ export interface RunState {
   text: string;
   done: number;
   total: number;
-  /** The note that the writer argues with (`rootOf`). While its field is on the screen, the card says how it goes. */
+  /** What a long run sends. */
+  more: string;
+  /** The short form of that, for the head that stays in view, and how long the rest takes. */
+  left: string;
+  /** What the writer asked for meanwhile. */
+  next: string;
+  /** What was asked for beside a long run and went wrong. It stays when the run is over. */
+  beside: string;
+  /** The run over the note on the screen left paragraphs that nobody read. */
+  hasLeft: boolean;
+  /** The note that the writer argues with (`rootOf`), if nothing else is under way. While its field is on the screen, the card says how it goes. */
   about?: string;
 }
 
@@ -98,6 +110,11 @@ export interface PanelHost {
   forgetBefore(key: string): void;
   askAgain(paragraph: string): void;
   stop(): void;
+  stopArgument(root: string): void;
+  /** Coach what the last run left. */
+  coachLeft(): void;
+  /** Is this paragraph under way or in line? By its coached text, or as it stands now. */
+  turnOf(paragraph: string, now: string | null): 'now' | 'next' | null;
   clearDone(): void;
   recheck(): void;
   useModel(name: string): void;
@@ -141,6 +158,8 @@ interface Drawn {
   el: HTMLElement;
   kinds: [family: string, kind: KindOfNote][];
   boxes: Argument[];
+  /** Says on the group if its paragraph is in line. */
+  turn?: (now: string | null) => void;
 }
 
 /** What can have the focus in a card or a group, and has it again when that is drawn anew. */
@@ -184,6 +203,12 @@ export class NotesView extends ItemView {
   private progressEl: HTMLElement | null = null;
   private progressText: HTMLElement | null = null;
   private progressFill: HTMLElement | null = null;
+  private progressMore: HTMLElement | null = null;
+  private progressLeft: HTMLElement | null = null;
+  private nextEl: HTMLElement | null = null;
+  private besideEl: HTMLElement | null = null;
+  private leftButton: HTMLElement | null = null;
+  private still: Still | null = null;
   private statusEl: HTMLElement | null = null;
   private undoEl: HTMLElement | null = null;
   private undoText: HTMLElement | null = null;
@@ -203,6 +228,8 @@ export class NotesView extends ItemView {
   /** The note the list shows; null when it shows none. */
   private drawnPath: string | null = null;
   private drawnSetup = '';
+  /** The note that the panel was last drawn for. */
+  private shownPath: string | null = null;
   /** The paragraph holding the editor's cursor, marked again after a redraw. */
   private here: string | null = null;
   /** Paragraphs whose group the writer folded, by the paragraph's coached text. */
@@ -234,13 +261,26 @@ export class NotesView extends ItemView {
     const more = bar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'More' } });
     setIcon(more, 'more-horizontal');
     more.addEventListener('click', (e) => this.moreMenu().showAtMouseEvent(e));
+    guardSecondPress(this.contentEl);
 
     this.progressEl = head.createDiv({ cls: 'wb-progress' });
     const line = this.progressEl.createDiv({ cls: 'wb-progress-line' });
     this.progressText = line.createDiv({ cls: 'wb-progress-text' });
-    line.createEl('button', { cls: 'wb-stop', text: 'Stop' }).addEventListener('click', () => this.host.stop());
+    line.createEl('button', { cls: 'wb-stop', text: 'Stop' }).addEventListener('click', (e) => {
+      // The second press of a double click that started the run can fall here.
+      if (e.detail < 2) this.host.stop();
+    });
     this.progressFill = this.progressEl.createDiv({ cls: 'wb-progress-track' }).createDiv({ cls: 'wb-progress-fill' });
-    this.statusEl = head.createDiv({ cls: 'wb-status' });
+    this.nextEl = this.progressEl.createDiv({ cls: 'wb-progress-next', attr: { role: 'status' } });
+    this.progressLeft = this.progressEl.createDiv({ cls: 'wb-progress-more' });
+    // The region is always there, so that a screen reader tells what comes into it.
+    this.statusEl = head.createDiv({ attr: { role: 'status' } }).createDiv({ cls: 'wb-status' });
+    this.leftButton = head.createEl('button', { cls: 'wb-left is-hidden', text: 'Coach what is left' });
+    this.leftButton.addEventListener('click', () => {
+      this.contentEl.focus({ preventScroll: true });
+      this.host.coachLeft();
+    });
+    this.besideEl = head.createDiv({ cls: 'wb-status wb-beside is-hidden', attr: { role: 'status' } });
 
     this.undoEl = head.createDiv({ cls: 'wb-undo is-hidden' });
     this.undoText = this.undoEl.createDiv({ cls: 'wb-undo-text', attr: { role: 'status' } });
@@ -250,6 +290,9 @@ export class NotesView extends ItemView {
     setIcon(hide, 'x');
     hide.addEventListener('click', () => this.host.hideUndo());
 
+    const above = root.createDiv();
+    // Not in the head, which stays in view: there it would cover the notes for the whole run.
+    this.progressMore = root.createDiv({ cls: 'wb-progress-more is-sent is-hidden' });
     this.setupEl = root.createDiv({ cls: 'wb-setup' });
     this.cardsEl = root.createDiv({ cls: 'wb-cards is-hidden' });
     this.cardsEl.createEl('button', { cls: 'wb-cards-open' }).addEventListener('click', () => this.host.openCards());
@@ -273,6 +316,8 @@ export class NotesView extends ItemView {
     this.listEl = root.createDiv({ cls: 'wb-list', attr: { tabindex: '-1' } });
     this.listEl.addEventListener('keydown', (e) => this.onKey(e));
     this.olderEl = root.createDiv({ cls: 'wb-older is-hidden' });
+    this.still = new Still(root, above, root.createDiv());
+    this.register(() => this.still?.close());
     root.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || !this.host.removal()) return;
       // There it takes back the typing.
@@ -288,6 +333,15 @@ export class NotesView extends ItemView {
   }
 
   render(): void {
+    const path = this.host.current()?.path ?? null;
+    if (this.still && path === this.shownPath) return this.still.keep(() => this.draw());
+    // Another note has nothing that could stay where it was.
+    this.shownPath = path;
+    this.still?.letGo();
+    this.draw();
+  }
+
+  private draw(): void {
     const cur = this.host.current();
     this.nameEl?.setText(cur?.basename ?? '');
     this.renderSetup();
@@ -358,8 +412,9 @@ export class NotesView extends ItemView {
 
   /** What was just removed, and the way back, where the writer is looking. */
   private renderUndo(): void {
-    // During a run the progress has this place; the result of the run stays in view above the offer.
-    const last = this.host.offersUndo() && (!this.host.run().running || this.saysInCard()) ? this.host.removal() : null;
+    // During a run the writer goes on working, so what they removed is offered. What the run itself replaces comes when it is over.
+    const removal = this.host.offersUndo() ? this.host.removal() : null;
+    const last = removal?.how === 'replaced' && this.host.run().running && !this.saysInCard() ? null : removal;
     if (!last && this.undoEl?.contains(this.undoEl.ownerDocument.activeElement)) this.contentEl.focus({ preventScroll: true });
     this.undoEl?.toggleClass('is-hidden', !last);
     const text = last ? describeRemoval(last) : '';
@@ -373,8 +428,17 @@ export class NotesView extends ItemView {
     if (this.saysInCard()) return;
     this.progressEl.toggleClass('is-hidden', !run.running);
     this.statusEl.toggleClass('is-hidden', run.running || !run.text);
+    this.leftButton?.toggleClass('is-hidden', run.running || !run.hasLeft);
+    this.besideEl?.toggleClass('is-hidden', !run.beside);
+    if (this.besideEl?.getText() !== run.beside) this.besideEl?.setText(run.beside);
+    for (const [el, text] of [[this.nextEl, run.next], [this.progressLeft, run.left], [this.progressMore, run.more]] as const) {
+      if (el?.getText() !== text) el?.setText(text);
+      el?.toggleClass('is-hidden', !text);
+    }
     if (run.running) {
       this.progressText?.setText(run.text);
+      // The next result can have the same words, and is told too.
+      this.statusEl.setText('');
       this.progressFill?.setCssStyles({ width: `${run.total ? Math.round((100 * run.done) / run.total) : 0}%` });
     } else if (this.statusEl.getText() !== run.text) {
       this.statusEl.setText(run.text);
@@ -384,8 +448,11 @@ export class NotesView extends ItemView {
   /** The card on the screen tells how the argument goes. */
   saysInCard(): boolean {
     const { running, about } = this.host.run();
-    return running && about !== undefined && (this.boxes.get(about)?.box.isInUse ?? false);
+    return running && about !== undefined && this.isArguing(about);
   }
+
+  /** Is the field on this note on the screen? */
+  isArguing = (root: string): boolean => this.boxes.get(root)?.box.isInUse ?? false;
 
   private renderSetup(): void {
     const el = this.setupEl;
@@ -497,6 +564,7 @@ export class NotesView extends ItemView {
     for (const [i, el] of els.entries()) if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
     for (const { kinds } of this.drawn.values()) for (const [family, kind] of kinds) kind.show(this.host.elsewhere(family));
     for (const { boxes } of this.drawn.values()) for (const box of boxes) box.show();
+    for (const g of groups) this.drawn.get(coachingKey(g.coaching))?.turn?.(g.now);
     refocus();
   }
 
@@ -607,15 +675,18 @@ export class NotesView extends ItemView {
     // 0.1.0 kept no Sayback; the paragraph's opening says which one it is.
     if (g.coaching.sayback) words.createDiv({ cls: 'wb-sayback', text: g.coaching.sayback });
     else words.createDiv({ cls: 'wb-sayback is-opening', text: `${para.split(/\s+/).slice(0, 10).join(' ')}…` });
-    words.createDiv({
-      cls: 'wb-group-meta',
-      text: groupStatus(g),
-    });
+    const meta = words.createDiv({ cls: 'wb-group-meta' });
     if (g.from !== null) {
       const again = head.createEl('button', { cls: 'wb-again clickable-icon', attr: { 'aria-label': 'Coach this paragraph again' } });
       setIcon(again, 'refresh-cw');
       again.addEventListener('click', () => this.host.askAgain(para));
     }
+    const status = groupStatus(g);
+    const turn = (now: string | null) => {
+      const its = this.host.turnOf(para, now);
+      const text = its === 'now' ? 'The coach is at this paragraph now.' : its === 'next' ? 'Next in line.' : status;
+      if (meta.getText() !== text) meta.setText(text);
+    };
 
     if (was.length) this.drawBefore(words, g);
 
@@ -630,7 +701,7 @@ export class NotesView extends ItemView {
       boxes.push(box);
     }
     this.drawAsides(body, g);
-    return { el: group, kinds, boxes };
+    return { el: group, kinds, boxes, turn };
   }
 
   /** The note went, and what the writer typed against it did not. */
@@ -661,7 +732,7 @@ export class NotesView extends ItemView {
       type: (words) => this.host.typeWords(root, words),
       open: (isOpen) => this.host.openArgument(root, isOpen),
       send: () => this.host.argue(now().id),
-      stop: () => this.host.stop(),
+      stop: () => this.host.stopArgument(root),
       remove: () => this.host.removeArgument(now().id),
     });
     this.boxes.set(root, { box, note });

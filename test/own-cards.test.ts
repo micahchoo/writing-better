@@ -86,7 +86,7 @@ const claim = { level: 'line', family: 'clarity', severity: 'primary', claim: 'c
 const draft = { source: 'own', quote: 'the door', diagnosis: 'd', move: 'm', check: '' };
 async function coached(cards?: { name: string; text: string }[], third: () => unknown = () => ({ places: [place()] })) {
   const calls: { messages: Message[]; schema: object }[] = [];
-  const ports: CoachPorts = { chat: async (messages, schema) => (calls.push({ messages, schema }), calls.length === 1 ? { sayback: 's', job: 'j', claims: [claim] } : calls.length === 2 ? draft : third()) };
+  const ports: CoachPorts = { chat: async (make) => { const { messages, schema } = await make(); calls.push({ messages, schema }); return calls.length === 1 ? { sayback: 's', job: 'j', claims: [claim] } : calls.length === 2 ? draft : third(); } };
   const r = await coachParagraph(ports, { find: () => [], cards: new Map(), families: families as never }, { title: 'T “x”', before: 'before', paragraph: P, ...(cards ? { cards: async () => cards } : {}) });
   return { r, calls };
 }

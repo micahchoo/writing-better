@@ -725,9 +725,17 @@ test('while the person types, the panel keeps the last count; at a pause it coun
 
 test('two presses at the same moment are one reading', async () => {
   const { pc, plugin, sent } = await reader();
-  await Promise.all([plugin.readFile(plugin.followed), plugin.readFile(plugin.followed), plugin.askAgain('Part 10')]);
+  await Promise.all([plugin.readFile(plugin.followed), plugin.readFile(plugin.followed)]);
   expect(readings(pc)).toEqual([LINES]);
   expect(sent.filter((b) => b.includes('Part 10 tells')).length).toBe(1);
+});
+
+test('a paragraph that is asked for while the whole piece is read: both are done, and the paragraph is read once', async () => {
+  const { pc, plugin, sent } = await reader();
+  await Promise.all([plugin.readFile(plugin.followed), plugin.askAgain('Part 10'), plugin.askAgain('Part 10')]);
+  expect(readings(pc)).toEqual([LINES]);
+  expect(sent.filter((b) => b.includes('"sayback"')).length).toBe(1);
+  expect(plugin.runState.running).toBe(false);
 });
 
 test('the writer changes the text while it is read: the lines stay, and the panel can tell that the text is another one', async () => {
@@ -1020,4 +1028,538 @@ test('a server address or a model in data.json that is no text does not stop the
     expect(plugin.where()).toBe(`${'model' in wrong ? 'gemma3:4b' : 'mine'} at ${'baseUrl' in wrong ? '127.0.0.1:11434' : 'mine'}`);
     expect(JSON.parse(pc.disk.get(DATA)?.text ?? '').settings).toMatchObject(settings);
   }
+});
+
+// ---------------------------------------------------------------------------
+// The writer works on while the coach reads
+
+const para = (i: number, more = '') => `In room ${i} the ${['lamp', 'chair', 'stove', 'clock', 'mirror', 'basin'][i]} of number ${i} had stood since the winter of ${1900 + i * 7}, and nobody but ${['Ada', 'Bruno', 'Cora', 'Dov', 'Esme', 'Finn'][i]} knew why.${more}`;
+/** Six paragraphs, and a server that answers when `let_` is called. `asked` has the first words of each paragraph that was sent, in order. */
+async function atWork(texts = [0, 1, 2, 3, 4, 5].map((i) => para(i))) {
+  const { plugin, pc } = await atServer(async () => models('m'));
+  plugin.settings.model = 'm';
+  plugin.followed.basename = 'N';
+  pc.notes.set('N.md', texts.join('\n\n'));
+  const asked: string[] = [];
+  const bodies: string[] = [];
+  const waiting: ((r: { status: number; text: string }) => void)[] = [];
+  let most = 0;
+  answer = async (r) => {
+    if (!r.body) return models('m');
+    bodies.push(r.body);
+    const user = (JSON.parse(r.body) as { messages: { content: string }[] }).messages[1]?.content ?? '';
+    asked.push(r.body.includes('"writer"') ? 'words' : `${/In room (\d)/.exec(user.split('Paragraph:').at(-1) ?? '')?.[1] ?? '?'}`);
+    const said = new Promise<{ status: number; text: string }>((done) => waiting.push(done));
+    most = Math.max(most, waiting.length);
+    return said;
+  };
+  const say = async (r?: { status: number; text: string }) => { const next = waiting.shift(); next?.(r ?? reply(bodies.at(-1) ?? '')); await rest(); };
+  const change = (from: string, to: string) => { pc.notes.set('N.md', (pc.notes.get('N.md') as string).replace(from, to)); plugin.closed = null; };
+  const toEnd = async () => { for (let i = 0; i < 60 && plugin.runState.running; i++) await say(); };
+  return { plugin, pc, asked, bodies, say, change, toEnd, waiting, most: () => most };
+}
+/** The pauses after a failure pass at once. */
+async function quickly(work: (it: Awaited<ReturnType<typeof atWork>>) => Promise<void>) {
+  const it = await atWork();
+  const w = window as any;
+  const real = w.setTimeout;
+  const pauses: number[] = [];
+  w.setTimeout = (f: () => void, ms = 0, ...a: unknown[]) => { if (!it.plugin.runState.text.endsWith(`The next try is in ${ms / 1000} seconds.`)) return real(f, ms, ...a); pauses.push(ms); return setImmediate(f); };
+  try { await work(it); return { got: it, pauses }; } finally { w.setTimeout = real; }
+}
+
+describe('the writer works on while the coach reads', () => {
+  test('a paragraph that is asked for goes after the request under way, once, and the run does not read it again', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    const more = [w.plugin.askAgain(para(4)), w.plugin.askAgain(para(4)), w.plugin.askAgain(para(5)), w.plugin.askAgain(para(0))];
+    await rest();
+    notices = [];
+    await w.plugin.coachFile(w.plugin.followed);
+    await w.plugin.readFile(w.plugin.followed);
+    expect(notices).toEqual(['The coach is still at work. Meanwhile you can ask for one paragraph, or answer a note. For more than that, wait for it to finish, or stop it.']);
+    expect(w.plugin.runState).toMatchObject({ running: true, next: `Next: “In room 4 the mirror of number 4 had…”, then “In room 5 the basin of number 5 had…”.` });
+    expect([w.plugin.turnOf(para(4), para(4)), w.plugin.turnOf(para(0), para(0)), w.plugin.turnOf(para(2), para(2))]).toEqual(['next', 'now', null]);
+    await w.toEnd();
+    await Promise.all([run, ...more]);
+    expect([w.asked, w.most()]).toEqual([['0', '4', '5', '1', '2', '3'], 1]);
+    expect(w.plugin.runState).toMatchObject({ running: false, text: '0 notes on 4 paragraphs. 2 already coached, skipped.', hasLeft: false, beside: '', next: '', more: '' });
+  });
+
+  test('each paragraph is read as it stands when its turn comes; what was cut or came new is not sent as a paragraph', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    w.change(para(2), para(2, ' It rained.'));
+    w.change(`${para(3)}\n\n`, '');
+    w.change(para(5), `${para(5)}\n\nThis is quite new, and the writer did not ask the coach to read a word of it yet.`);
+    await w.toEnd();
+    await run;
+    expect(w.asked).toEqual(['0', '1', '2', '4', '5']);
+    expect(w.bodies[2]).toContain('It rained.');
+    expect(w.bodies.join('')).not.toContain('This is quite new');
+    expect(w.plugin.runState).toMatchObject({ text: '0 notes on 5 paragraphs. 1 not read: cut, split or written anew before its turn.', hasLeft: true });
+    // One press for the rest.
+    const again = w.plugin.coachLeft();
+    await rest();
+    await w.toEnd();
+    await again;
+    expect([w.asked.at(-1), w.plugin.runState.hasLeft]).toEqual(['?', false]);
+  });
+
+  test('a paragraph goes into a comment before its turn: it is not sent', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    w.change(para(2), `%%${para(2)}%%`);
+    await w.toEnd();
+    await run;
+    expect(w.bodies.join('')).not.toContain('In room 2');
+  });
+
+  test('the server fails once, and once it gives nonsense: all paragraphs are read, with no press', async () => {
+    const { got: w, pauses } = await quickly(async (it) => {
+      const run = it.plugin.coachFile(it.plugin.followed);
+      await rest();
+      await it.say();
+      await it.say({ status: 500, text: 'runner stopped' });
+      await rest();
+      await it.say({ status: 200, text: '{"choices":[{"message":{"content":"well,"}}]}' });
+      await it.toEnd();
+      await run;
+    });
+    expect([w.asked, pauses]).toEqual([['0', '1', '2', '3', '4', '5', '1', '2'], [2000]]);
+    expect(w.plugin.runState).toMatchObject({ text: '0 notes on 6 paragraphs.', hasLeft: false });
+  });
+
+  test('the server goes away: four tries, then the run says so and offers the rest', async () => {
+    const { got: w, pauses } = await quickly(async (it) => {
+      const run = it.plugin.coachFile(it.plugin.followed);
+      await rest();
+      await it.say();
+      for (let i = 0; i < 9; i++) { await it.say({ status: 503, text: 'away' }); await rest(); }
+      await run;
+    });
+    expect([w.asked, pauses]).toEqual([['0', '1', '2', '3', '4'], [2000, 5000, 15_000]]);
+    expect(w.plugin.runState).toMatchObject({ running: false, text: 'Stopped: HTTP 503: away.', hasLeft: true });
+  });
+
+  test('Stop ends all of it, and nothing more is sent', async () => {
+    const w = await atWork();
+    const all = [w.plugin.coachFile(w.plugin.followed)];
+    await rest();
+    all.push(w.plugin.askAgain(para(4)), w.plugin.askAgain(para(5)));
+    await rest();
+    w.plugin.stop();
+    await Promise.all(all);
+    await w.say();
+    expect([w.asked, w.plugin.runState.running, w.plugin.runState.text, w.plugin.runState.hasLeft]).toEqual([['0'], false, 'Stopped after 0 of 6 paragraphs.', true]);
+  });
+
+  test('words against a note go during a run; Stop on the card ends only them, and other settings do not take them to another place', async () => {
+    for (const how of ['answered', 'stopped', 'settings'] as const) {
+      const w = await atWork();
+      await w.pc.coach('N.md', para(0), 'n1');
+      const run = w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      w.plugin.setArgument('n1', { words: 'This is wrong.', isOpen: true });
+      const argue = w.plugin.argue('n1');
+      await rest();
+      expect(w.plugin.argumentOn(store.notesFor(w.plugin.store, 'N.md')[0])).toMatchObject({ isRunning: true, isWaiting: true });
+      void w.plugin.argue('n1');
+      if (how === 'stopped') w.plugin.works.find((x: any) => x.job.about === 'n1').stopper.abort();
+      if (how === 'settings') w.plugin.settings.model = 'other';
+      await rest();
+      await w.say();
+      if (how === 'answered') await w.say({ status: 200, text: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ claim: 'c', quote: 'the lamp of number 0', writer: 'right', note: 'fails', reason: 'It is there.' }) } }] }) });
+      await argue;
+      const its = w.plugin.argumentOn(store.notesFor(w.plugin.store, 'N.md')[0]);
+      if (how === 'answered') expect([w.asked.slice(0, 3), its.objection?.verdict, w.plugin.runState.running]).toEqual([['1', 'words', '2'], 'withdrawn', true]);
+      else expect([w.asked.includes('words'), its.draft, w.plugin.runState.running]).toEqual([false, 'This is wrong.', how === 'stopped']);
+      await w.toEnd();
+      await run;
+    }
+  });
+
+  test('what was asked for goes wrong: it is told, and does not take the place of what the run came to', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    const ask = w.plugin.askAgain(para(5));
+    await w.say();
+    await w.say({ status: 500, text: 'runner stopped' });
+    await ask;
+    expect(w.plugin.runState).toMatchObject({ running: true, beside: '“In room 5 the basin of number 5 had…”: Stopped: HTTP 500: runner stopped.' });
+    await w.toEnd();
+    await run;
+    // The run read it after all.
+    expect(w.plugin.runState).toMatchObject({ text: '0 notes on 6 paragraphs.', beside: '' });
+  });
+
+  test('what a run came to is there when the writer comes back to the note', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    const file = w.plugin.followed;
+    w.plugin.followed = Object.assign(new TFile('Other.md'), { basename: 'Other' });
+    await w.toEnd();
+    await run;
+    expect([w.plugin.runState.text, w.plugin.resultFor(file)]).toEqual(['“N”: 0 notes on 6 paragraphs.', { text: '0 notes on 6 paragraphs.', hasLeft: false }]);
+  });
+
+  /** The writer types in this paragraph of the open note. */
+  const typeIn = (w: Awaited<ReturnType<typeof atWork>>, i: number) => {
+    const at = (w.pc.notes.get('N.md') as string).indexOf(`In room ${i}`) + 3;
+    w.pc.on.get('editor-change')?.({ hasFocus: () => true, getCursor: () => at, posToOffset: (x: number) => x }, { file: w.plugin.followed });
+  };
+
+  test('the paragraph in which the writer types waits for the others, and then for a pause', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    typeIn(w, 1);
+    for (let i = 0; i < 5; i++) await w.say();
+    expect([w.asked, w.plugin.runState.text]).toEqual([['0', '2', '3', '4', '5'], 'Waiting for a pause in your writing…']);
+    time += 6000;
+    await new Promise((done) => setTimeout(done, 400));
+    await w.toEnd();
+    await run;
+    expect([w.asked.at(-1), w.plugin.runState.text]).toEqual(['1', '0 notes on 6 paragraphs.']);
+  });
+
+  test('Stop ends the wait for the writer at once', async () => {
+    const w = await atWork([para(0), para(1)]);
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    typeIn(w, 1);
+    await w.say();
+    expect(w.plugin.runState.text).toBe('Waiting for a pause in your writing…');
+    w.plugin.stop();
+    await run;
+    expect([w.asked, w.plugin.runState.running]).toEqual([['0'], false]);
+  });
+
+  test('an edit, and then the press for the whole note: the paragraph is read at once, for the press says that the writing is over', async () => {
+    for (const texts of [[para(1)], [para(0), para(1)]]) {
+      const w = await atWork(texts);
+      typeIn(w, 1);
+      const run = w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      await w.toEnd();
+      await run;
+      expect(w.asked.at(-1)).toBe('1');
+      expect(w.plugin.runState.text).toBe(`0 notes on ${texts.length === 1 ? '1 paragraph' : '2 paragraphs'}.`);
+    }
+  });
+
+  test('a trouble with a paragraph goes when its words are not in the note any more: after an edit, after a cut', async () => {
+    for (const to of [para(4, ' It rained.'), '']) {
+      const w = await atWork();
+      const run = w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      const ask = w.plugin.askAgain(para(4));
+      await rest();
+      await w.say();
+      await w.say({ status: 500, text: 'runner stopped' });
+      expect(w.plugin.runState.beside).toContain('runner stopped');
+      w.change(para(4), to);
+      await w.toEnd();
+      await Promise.all([run, ask]);
+      expect(w.plugin.runState.beside).toBe('');
+    }
+  });
+
+  test('the same words stand in a comment above: the paragraph is read, asked for alone and with the whole note', async () => {
+    for (const how of ['alone', 'whole']) {
+      const w = await atWork(['%%', para(1), '%%', para(2), para(1), para(3)]);
+      const run = how === 'alone' ? w.plugin.askAgain(para(1)) : w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      await w.toEnd();
+      await run;
+      expect(w.asked.sort()).toEqual(how === 'alone' ? ['1'] : ['1', '2', '3']);
+      expect(w.bodies.find((b) => b.split('Paragraph:').at(-1)?.includes('In room 1'))).toContain('In room 2');
+    }
+  });
+
+  test('the same words stand twice: the paragraph before is the one before the place that was asked for', async () => {
+    const all = [para(0), para(1), para(2), para(1), para(3)];
+    for (const [nth, before] of [[1, 'In room 0'], [3, 'In room 2']] as const) {
+      const w = await atWork(all);
+      const text = all.join('\n\n');
+      const from = nth === 1 ? text.indexOf(para(1)) : text.lastIndexOf(para(1));
+      const ask = w.plugin.coach(w.plugin.followed, [{ from, to: from + para(1).length, text: para(1) }], text, 0, '', true);
+      await rest();
+      await w.toEnd();
+      await ask;
+      expect(['In room 0', 'In room 2'].filter((x) => w.bodies[0]?.includes(x))).toEqual([before]);
+    }
+  });
+
+  test('a new note with the name of a deleted one has no result of that one', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    await w.toEnd();
+    await run;
+    w.pc.put('N.md', null);
+    w.pc.put('N.md', 'A new note.');
+    const file = w.plugin.app.vault.getFileByPath('N.md');
+    expect(w.plugin.resultOf(file)).toBeUndefined();
+    w.plugin.app.workspace.getActiveViewOfType = () => ({ file });
+    w.plugin.follow();
+    expect(w.plugin.runState).toMatchObject({ text: '', hasLeft: false });
+  });
+
+  /** An answer of the reader with one primary claim, so that a request for a note follows. */
+  const claiming = { status: 200, text: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ sayback: 'S', job: '', claims: [{ level: 'line', family: 'economy', severity: 'primary', claim: 'c', quote: 'had stood' }] }) } }] }) };
+  const inComment = (t: string) => `%%${t}%%`;
+
+  test('the text changes while a request waits behind what was asked for: the old words do not go, for the first request of a paragraph and for a later one', async () => {
+    for (const isLater of [false, true]) for (const [how, from, to] of [['cut', `${para(1)}\n\n`, ''], ['in a comment', para(1), inComment(para(1))], ['edited', 'winter of 1907', 'autumn of 1907'], ['deleted', '', '']] as const) {
+      const w = await atWork();
+      const run = w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      if (isLater) await w.say();
+      const ask = w.plugin.askAgain(para(5));
+      await rest();
+      // The turn goes to paragraph 5, and the next request about paragraph 1 is in line behind it.
+      await w.say(isLater ? claiming : undefined);
+      const before = w.bodies.length;
+      if (how === 'deleted') w.pc.put('N.md', null); else w.change(from, to);
+      await w.toEnd();
+      await Promise.all([run, ask]);
+      const late = w.bodies.slice(before).filter((b) => !(JSON.parse(b).messages[1].content as string).split('Paragraph:').at(-1)?.includes('In room 5'));
+      expect([isLater, how, late.filter((b) => b.includes('winter of 1907')).length]).toEqual([isLater, how, 0]);
+      if (how === 'edited') expect([late.some((b) => b.includes('autumn of 1907')), w.plugin.runState.text]).toEqual([true, '0 notes on 5 paragraphs. 1 already coached, skipped.']);
+      if (how === 'deleted') expect([late.length, w.plugin.runState.text]).toEqual([0, 'Stopped: the note was deleted.']);
+    }
+  });
+
+  test('one paragraph is asked for alone, and the text changes while the coach reads: neither the old words nor the new ones go', async () => {
+    for (const [from, to] of [[para(1), inComment(para(1))], ['nobody but Bruno', 'my secret and Bruno'], [`${para(1)}\n\n`, '']] as const) {
+      const w = await atWork();
+      const ask = w.plugin.askAgain(para(1));
+      await rest();
+      w.change(from, to);
+      await w.say(claiming);
+      await ask;
+      expect([w.bodies.length, w.plugin.runState.running]).toEqual([1, false]);
+      if (to.includes('secret')) expect(w.plugin.runState.text).toBe('Stopped: the text was changed after you asked. What is new was not sent. Ask again to have it read.');
+    }
+  });
+
+  test('the same with the paragraph before it, which goes again with the cards', async () => {
+    const w = await atWork();
+    w.pc.put('Cards.md', '## No weather\n\nCut it.');
+    await w.plugin.setCards('Cards.md');
+    const ask = w.plugin.askAgain(para(1));
+    await rest();
+    w.change('nobody but Ada', 'my secret and Ada');
+    await w.say();
+    await ask;
+    expect([w.bodies.length, w.bodies.join('').includes('my secret')]).toEqual([1, false]);
+  });
+
+  test('a paragraph that changes at each request of a long run is left after three new starts, and the line says so', async () => {
+    const w = await atWork([para(1)]);
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    for (let i = 0; i < 9 && w.waiting.length; i++) { w.change('Bruno', 'Brunox'); await w.say(claiming); }
+    await run;
+    expect([w.bodies.length, w.plugin.runState.text]).toEqual([4, '0 notes on 0 paragraphs. 1 not read, for you were writing in it.']);
+  });
+
+  test('cards that are stopped while the request with them waits do not go', async () => {
+    const w = await atWork();
+    w.pc.put('Cards.md', '## No weather\n\nCut it.');
+    await w.plugin.setCards('Cards.md');
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    const ask = w.plugin.askAgain(para(5));
+    await rest();
+    await w.say();
+    const before = w.bodies.length;
+    await w.plugin.stopCards();
+    await w.toEnd();
+    await Promise.all([run, ask]);
+    expect(w.bodies.slice(before).filter((b) => b.includes('No weather'))).toEqual([]);
+    expect(w.plugin.runState.text).toContain('0 notes on 5 paragraphs.');
+  });
+
+  test('the whole piece: a part that is cut or edited while the coach reads does not go in its old words', async () => {
+    const long = Array.from({ length: 30 }, (_, i) => `Part ${i} of the piece tells of the ${['lamp', 'stove', 'clock'][i % 3]} in room ${i}, of the people who came there in the winter, and of what each of them said to the others before the long night was over and they went home.`);
+    const w = await atWork(long);
+    const run = w.plugin.readFile(w.plugin.followed);
+    await rest();
+    const first = w.bodies.length;
+    expect(w.bodies.join('')).not.toContain('Part 29 of');
+    w.change(`${long[29]}`, '');
+    w.change('Part 28 of the piece tells', 'Part 28 of the piece sings');
+    for (let i = 0; i < 30 && w.plugin.runState.running; i++) {
+      const [body = ''] = w.bodies.slice(-1);
+      const code = /request is (\w+)/.exec(body)?.[1];
+      const parts = [...body.matchAll(/\[(\w\d)\] (Part \d+)/g)].map((m) => ({ label: m[1], says: `${m[2]} of it`, person: 'none', tense: 'past' }));
+      await w.say({ status: 200, text: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ parts, code }) } }] }) });
+    }
+    await run;
+    const late = w.bodies.slice(first).join('');
+    expect([late.includes('Part 29 of'), late.includes('Part 28 of the piece tells'), late.includes('Part 28 of the piece sings')]).toEqual([false, false, true]);
+    expect(w.plugin.runState.text).toBe('Read 29 parts.');
+  });
+
+  test('words against a note wait, and the paragraph is changed: nothing goes, and the words stay', async () => {
+    for (const to of ['', inComment(para(0)), para(0, ' It rained.')]) {
+      const w = await atWork();
+      await w.pc.coach('N.md', para(0), 'n1');
+      const run = w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      w.plugin.setArgument('n1', { words: 'This is wrong.', isOpen: true });
+      const argue = w.plugin.argue('n1');
+      await rest();
+      w.change(para(0), to);
+      await w.toEnd();
+      await Promise.all([run, argue]);
+      expect([w.asked.includes('words'), w.plugin.arguments.get('n1').words]).toEqual([false, 'This is wrong.']);
+      expect(w.plugin.arguments.get('n1').says).toBe('Stopped: the text was changed while your words waited. Nothing was sent. Your words are still here.');
+    }
+  });
+
+  test('a paragraph waits, and the address, the model or the key is changed: it goes to no other place', async () => {
+    for (const next of [{ baseUrl: 'http://other/v1' }, { model: 'other' }, { apiKey: 'k' }]) for (const how of ['here', 'by a sync']) {
+      const w = await atWork();
+      const run = w.plugin.coachFile(w.plugin.followed);
+      await rest();
+      const ask = w.plugin.askAgain(para(5));
+      await rest();
+      Object.assign(w.plugin.settings, next);
+      if (how === 'here') await w.plugin.saveSettings();
+      else { w.plugin.readSettings = () => {}; w.plugin.changedOutside(); }
+      await w.toEnd();
+      await Promise.all([run, ask]);
+      expect(w.asked).toEqual(['0']);
+      expect(w.plugin.runState.beside).toStartWith('“In room 5 the basin of number 5 had…”: Stopped: the server address, the model or the API key was changed.');
+    }
+  });
+
+  test('a diary: a paragraph that was read, is cut, and is pasted at the end of the run keeps its coaching', async () => {
+    const day = (i: number) => `Day ${i}. I got up at ${i + 5} and walked to the harbour before breakfast. ${['The boats were in', 'It rained on the nets', 'My brother had left the lamp on', 'Nobody spoke to me'][i % 4]}, and I wrote ${i + 2} pages in the kitchen until the light went.`;
+    const all = [1, 2, 3, 4, 5, 6].map(day);
+    const w = await atWork(all);
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    await w.say();
+    await w.say();
+    w.change(`${day(1)}\n\n`, '');
+    w.change(`${day(2)}\n\n`, '');
+    await w.say();
+    await w.say();
+    w.change(day(6), `${day(6)}\n\n${day(1)}\n\n${day(2)}`);
+    await w.toEnd();
+    await run;
+    expect(store.coachingsFor(w.plugin.store, 'N.md').map((c) => c.paragraph).sort()).toEqual(all);
+    expect(store.lastRemoval(w.plugin.store, 'N.md')).toBeNull();
+  });
+
+  test('the same when the paragraph that is most like it is asked for while the other one is cut', async () => {
+    const day = (i: number) => `Day ${i}. I got up at ${i + 5} and walked to the harbour before breakfast, and I wrote ${i + 2} pages in the kitchen until the light went.`;
+    const w = await atWork([1, 2, 3, 4].map(day));
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    await w.say();
+    w.change(`${day(1)}\n\n`, '');
+    const ask = w.plugin.askAgain(day(4));
+    await rest();
+    await w.toEnd();
+    await Promise.all([run, ask]);
+    expect(store.coachingsFor(w.plugin.store, 'N.md').map((c) => c.paragraph).sort()).toEqual([1, 2, 3, 4].map(day));
+  });
+
+  test('the same when that one is changed after the cut, so the two never stood in the note together', async () => {
+    const day = (i: number) => `Day ${i}. I got up at ${i + 5} and walked to the harbour before breakfast, and I wrote ${i + 2} pages in the kitchen until the light went.`;
+    const w = await atWork([1, 2, 3, 4].map(day));
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    await w.say();
+    w.change(`${day(1)}\n\n`, '');
+    const edited = day(4).replace('at 9', 'at 6');
+    w.change(day(4), edited);
+    const ask = w.plugin.askAgain(edited);
+    await rest();
+    await w.toEnd();
+    await Promise.all([run, ask]);
+    expect(store.coachingsFor(w.plugin.store, 'N.md').map((c) => c.paragraph).sort()).toEqual([day(1), day(2), day(3), edited].sort());
+  });
+
+  test('a paragraph that was read, then changed, and asked for again during the run: the new coaching takes the place of the old one', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    await w.say();
+    const edited = para(0).replace('lamp', 'candle').replace('winter', 'autumn');
+    w.change(para(0), edited);
+    const ask = w.plugin.askAgain(edited);
+    await rest();
+    await w.toEnd();
+    await Promise.all([run, ask]);
+    expect(store.coachingsFor(w.plugin.store, 'N.md').map((c) => c.paragraph).sort()).toEqual([edited, ...[1, 2, 3, 4, 5].map((i) => para(i))].sort());
+  });
+
+  test('a paragraph that is cut before its turn and stands there again at the end of the run is read', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    w.change(`${para(1)}\n\n`, '');
+    await w.say();
+    await w.say();
+    w.change(para(5), `${para(5)}\n\n${para(1)}`);
+    await w.toEnd();
+    await run;
+    expect([w.asked, w.plugin.runState.text]).toEqual([['0', '2', '3', '4', '5', '1'], '0 notes on 6 paragraphs.']);
+  });
+
+  test('what a run came to, and its button, stay when something else is done in another note, and the button when one paragraph is read in the same note', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    await w.say();
+    w.plugin.stop();
+    await run;
+    w.waiting.length = 0;
+    const said = { text: 'Stopped after 1 of 6 paragraphs.', hasLeft: true };
+    const [here, other] = [w.plugin.followed, Object.assign(new TFile('Other.md'), { basename: 'Other' })];
+    expect(w.plugin.runState).toMatchObject(said);
+    w.plugin.tell(other, 'The older notes are back.');
+    expect(w.plugin.resultFor(here)).toEqual(said);
+    expect(w.plugin.resultFor(other)).toEqual({ text: 'The older notes are back.', hasLeft: false });
+    w.plugin.tell(here, 'The older notes are back.');
+    expect(w.plugin.resultFor(here).hasLeft).toBe(true);
+    for (const i of [1, 2, 3, 4, 5]) {
+      const ask = w.plugin.askAgain(para(i));
+      await rest();
+      await w.say();
+      await ask;
+      expect([i, w.plugin.runState.hasLeft]).toEqual([i, i < 5]);
+    }
+  });
+
+  test('the trouble of one asked paragraph is told until that paragraph is asked for again', async () => {
+    const w = await atWork();
+    const run = w.plugin.coachFile(w.plugin.followed);
+    await rest();
+    const asks = [w.plugin.askAgain(para(5))];
+    await w.say();
+    await w.say({ status: 500, text: 'runner stopped' });
+    asks.push(w.plugin.askAgain(para(4)));
+    await rest();
+    expect(w.plugin.runState.beside).toContain('In room 5');
+    await w.say();
+    await w.say({ status: 500, text: 'runner stopped' });
+    expect(w.plugin.runState.beside).toBe('“In room 4 the mirror of number 4 had…”, “In room 5 the basin of number 5 had…”: Stopped: HTTP 500: runner stopped.');
+    asks.push(w.plugin.askAgain(para(5)));
+    await rest();
+    expect(w.plugin.runState.beside).toBe('“In room 4 the mirror of number 4 had…”: Stopped: HTTP 500: runner stopped.');
+    await w.toEnd();
+    await Promise.all([run, ...asks]);
+  });
 });

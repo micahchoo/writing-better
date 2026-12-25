@@ -7,8 +7,8 @@
 //
 // No import from "obsidian".
 
-import { BadReply, Stopped } from './llm';
-import type { Message } from './llm';
+import { BadReply, Stopped, TextChanged } from './llm';
+import type { Chat, Message } from './llm';
 import { wordsOf } from './locate';
 import { hash } from './merge';
 import { costOf, countWords, holdsPhrase } from './piece';
@@ -16,7 +16,9 @@ import type { Piece, Unit } from './piece';
 import { partsRequest } from './piece-prompts';
 
 export interface OutlinePorts {
-  chat(messages: Message[], schema: object, maxTokens: number): Promise<unknown>;
+  chat: Chat;
+  /** Asked when a request goes: does each of these parts stand in the text as it did? */
+  stands?: (units: Unit[]) => Promise<boolean>;
   /** From 0 up to 1. */
   random: () => number;
 }
@@ -159,7 +161,10 @@ export async function outlineOf(ports: OutlinePorts, title: string, piece: Piece
     onStep?.(done, done + Math.ceil(left.length / now.length));
 
     const { code, labels, messages, schema } = ask(ports.random, title, units, now);
-    const answer = await ports.chat(messages, schema, REPLY_TOKENS).catch((e: unknown) => {
+    const answer = await ports.chat(async () => {
+      if (await ports.stands?.(now.flatMap((i) => units[i] ?? [])) === false) throw new TextChanged();
+      return { messages, schema, maxTokens: REPLY_TOKENS };
+    }).catch((e: unknown) => {
       if (e instanceof BadReply) return null;
       throw e;
     });

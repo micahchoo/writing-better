@@ -30,6 +30,17 @@ You need a language model server. If you have none, install [Ollama](https://oll
 
 To coach a whole note, run **Coach this note**. It skips any paragraph it has already coached and not changed since, so you can run it again after you edit. **Stop** ends a run at once. A paragraph that is hidden is not coached. At the end, the panel says how many were left out and why.
 
+A long note takes minutes. You can work on in that time:
+
+- **Ask for a paragraph, and it goes next.** Press **Coach paragraph** or **↻**, or send your words under **I disagree**. The coach finishes the answer that it waits for, does what you asked for, and then goes on with the rest. If you ask for more things, they go in the order of your presses. The panel names them.
+- **Go on writing.** The coach reads each paragraph as it stands when its turn comes, and not as it was when you pressed the button. So what you write in it before its turn is sent too, and the panel says so. A paragraph that you cut before its turn is not sent, and a new one is not coached. If you paste it back before the others are done, it is read after them. What you typed before you pressed the button is read with the rest. If you type in a paragraph after that, it waits until the others are done and you have not typed for five seconds, or the cursor is in another paragraph. The run waits for you for two minutes at most. Then the paragraph is not read, and the last line says so.
+- **Old words do not go.** One paragraph can take several requests. Right before each one, the plugin looks at the note again. If you changed the paragraph since the request before, or put it in a comment, the coach drops what it had so far and begins that paragraph anew, as it stands then. It does this up to three times, and then leaves the paragraph out. If you asked for one paragraph and no long run is under way, the new words are not sent, and the panel asks you to press again. What went to the server before your change cannot be called back.
+- **What you asked for goes where the panel said.** If you change the server address, the model or the API key while something waits in line, it is not sent. The panel says so.
+- **A failure does not end the run.** If one answer fails, the coach goes on and tries that paragraph once more at the end. It makes a pause first, unless the server gave an answer that cannot be used. After four failures in a row, or if the server refuses the key or does not know the model, the run ends and the panel says why.
+- **Coach what is left.** If paragraphs were not read, because of a stop, a failure or a change, this button stands below the last line. One press reads them. The plugin keeps the last line of each note until you ask for something else in that note, or close Obsidian.
+
+Only one long run goes at a time: a whole note, or **Read the whole piece**. **Stop** at the top ends the run and all that you asked for. **Stop** on a note ends only your words about that note.
+
 ![Hovering a marked phrase, going to it from the panel, and rewriting it: the note turns into "Rewritten".](https://raw.githubusercontent.com/micahchoo/writing-better/0.2.0/docs/rewrite.gif)
 
 ## What else the reader noticed
@@ -101,7 +112,7 @@ The coach is a language model, and it is sometimes wrong. If you think that a no
 3. Read the line above **Send**. It says what is sent and to where.
 4. Choose **Send**, or press Ctrl+Enter (Cmd+Enter on a Mac).
 
-One press sends one request: your words, the note, its paragraph as it is now, and the paragraph before it, without their comments. Then the note shows one of three answers:
+One press sends one request: your words, the note, its paragraph as it is now, and the paragraph before it, without their comments. If one of these paragraphs changes before the request goes, nothing is sent, and your words stay in the field. Then the note shows one of three answers:
 
 - **The model keeps the note.** You see the words of the text that it points at, and its reason.
 - **The model took the note back.** You see the same. The note stays in its place in the panel, struck through. Its words are no longer marked in the text, and it does not count as an open note. **Put the note back** makes it an open note again.
@@ -241,7 +252,7 @@ Headings, lists, tags and the words of links are read. The title of the note is 
 
 - If you change the server address, the model or the API key, the reading ends at once, and so does a coaching. No more text goes to the old one.
 - **Stop** ends the reading at once, also while the model writes. Nothing is shown from a reading that you stop. But the plugin remembers the parts that were read until Obsidian closes, so the next reading goes on from there. Your server may work on its last answer a little longer.
-- You can edit, open another note or close the note during a reading.
+- You can edit, open another note or close the note during a reading. Each request is made from the note as it stands when the request goes. So a part that you cut before its turn is not sent, and what you write before its turn is sent too. The panel says so during the reading. If a part changes after it was read, the panel can show the older reading of it, and then it says that the text changed.
 - When you change the text later, the lines stay, and the panel says that the text changed. If you change the first words of a part, its line is grey and does not lead to the part.
 - A new reading replaces the older one. **Undo** brings the older one back. Notes on paragraphs stay as they are.
 
@@ -263,7 +274,7 @@ When you change the quoted words, the note shows **Rewritten**. To remove those 
 
 When you dismiss or clear notes, the panel says what went and shows **Undo**. Undo puts the notes back. Select it again to go one step further back.
 
-When you coach a paragraph again, the new notes replace the older ones. **Undo** brings the older notes back and puts the newer ones away. To use the newer ones after all, open the **More** menu and choose **Bring back**, which names the newer notes. Coaching a whole note is one step to undo.
+When you coach a paragraph again, the new notes replace the older ones. **Undo** brings the older notes back and puts the newer ones away. To use the newer ones after all, open the **More** menu and choose **Bring back**, which names the newer notes. Coaching a whole note is one step to undo if you did nothing else in that time. If you asked for a paragraph or dismissed a note meanwhile, there are more steps.
 
 If you split a paragraph and coach one half, the open notes on the other half stay.
 
@@ -388,7 +399,7 @@ If a sync tool copies the plugin's folder to other computers, install 0.5.0 on t
 
 - When you coach, the paragraph, the paragraph before it and the note's title go to the server in **Server address**, and to nothing else. Comments in them (`%%…%%` and `<!-- … -->`) are taken out first. Code, quotes and the rest of the paragraph are sent as they are. If the paragraph is in a comment, or if it is not clear where a comment before it ends, it is not coached, and the plugin says why. Version 0.5.0 and earlier sent comments too.
 - If you use craft cards of your own, they go to that same server with each paragraph that you coach, in a request of their own with the paragraph, the paragraph before it and the title. A note that comes from a card keeps the text of the card in the plugin's folder.
-- When you press **Read the whole piece**, the text of the whole note and its title go to that same server, and to nothing else. What is not sent is listed under **What is not read** above, and **Show the text that goes** shows you all of it before. The plugin never does this by itself. With a local server and a local model, your text does not leave your computer.
+- When you press **Read the whole piece**, the text of the whole note and its title go to that same server, and to nothing else. What is not sent is listed under **What is not read** above, and **Show the text that goes** shows you all of it before. What you write in the note while the coach reads can go too. The plugin never does this by itself. With a local server and a local model, your text does not leave your computer.
 - When you choose **Send** under **I disagree**, your words, the note, its paragraph and the paragraph before it go to that same server, and to nothing else. Comments in the two paragraphs are taken out first.
 - The plugin downloads nothing. It asks your server for its list of models, and connects to no other address.
 - The plugin sends text only to the model that is named in the settings, also when the server has only one other model.

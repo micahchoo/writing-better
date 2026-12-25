@@ -15,6 +15,8 @@ export interface ArgumentState {
   /** The field is open. */
   isOpen: boolean;
   isRunning: boolean;
+  /** The words are in line, and did not go yet. */
+  isWaiting: boolean;
   /** What became of the last try, if there was no answer. */
   says: string;
   /** What would be sent and to where, or why it cannot be. Empty while the field is closed. */
@@ -40,6 +42,7 @@ const DOUBLE_MS = 600;
 const STILL_PX = 4;
 const ASK = 'Say what the note gets wrong. The model reads the text again and answers. It can be wrong here too.';
 const READS = 'The model reads the text again.';
+const WAITS = 'Next in line, after the answer that the coach waits for now.';
 const TITLE = { stands: 'The model keeps the note', withdrawn: 'The model took the note back', open: 'Not decided' };
 const UNDECIDED = {
   nothing: 'The model doubts this note now, but found nothing in your words that it can check in the text. Say what the note gets wrong, or dismiss it.',
@@ -173,7 +176,7 @@ export class Argument {
   }
 
   show(): void {
-    const { draft, isOpen, isRunning, says, line, objection, changed, isDead } = this.host.state();
+    const { draft, isOpen, isRunning, isWaiting, says, line, objection, changed, isDead } = this.host.state();
     const had = this.hasFocus() ? this.el.ownerDocument.activeElement : null;
     if (isRunning && !this.el.hasClass('is-held') && this.isInUse) {
       this.hint.setCssStyles({ minHeight: `${this.hint.getBoundingClientRect().height}px` });
@@ -190,7 +193,7 @@ export class Argument {
     if (this.kept.getText() !== kept) this.kept.setText(kept);
     this.kept.toggleClass('is-hidden', !kept);
 
-    const hint = isRunning ? READS : says || (isDead ? '' : ASK);
+    const hint = isWaiting ? WAITS : isRunning ? READS : says || (isDead ? '' : ASK);
     if (this.hint.getText() !== hint) {
       this.hint.setText(hint);
       this.el.scrollTop = 0;

@@ -45,11 +45,17 @@ body {
 
 .wb-panel { padding: 0; }
 .wb-panel:focus { outline: none; }
+/* still.ts does this while the pointer is here, also at the top of the panel, where the browser does not. */
+.wb-panel.is-pointed-at { overflow-anchor: none; }
 .wb-head { position: sticky; top: 0; z-index: 1; padding: var(--size-4-3) var(--size-4-3) var(--size-4-2); background-color: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); }
+/* In a low window, or with large text, a head that stays would cover the notes. */
+@media (max-height: 500px) { .wb-head { position: static; } }
 .wb-title { margin-bottom: var(--size-4-2); color: var(--text-normal); font-weight: var(--font-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-bar { display: flex; align-items: center; gap: var(--size-4-1); }
 .wb-bar .mod-cta { flex: 1; min-width: 0; height: auto; min-height: var(--input-height); white-space: normal; }
 .wb-status { margin-top: var(--size-4-2); color: var(--text-muted); font-size: var(--font-ui-small); }
+/* A server can have a lot to say, and the head must not cover the notes. */
+.wb-beside { max-height: 7em; overflow-y: auto; }
 .wb-progress { margin-top: var(--size-4-2); }
 .wb-progress-line { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); color: var(--text-muted); font-size: var(--font-ui-small); }
 .wb-progress-text { min-width: 0; font-variant-numeric: tabular-nums; }
@@ -61,7 +67,7 @@ body {
 .wb-undo-text { flex: 1 1 11em; min-width: 0; color: var(--text-normal); line-height: 1.4; overflow-wrap: anywhere; }
 .wb-undo-button { flex: none; }
 .wb-list:focus { outline: none; }
-.wb-head .is-hidden, .wb-undo.is-hidden, .wb-setup.is-hidden { display: none; }
+.wb-head .is-hidden, .wb-progress-more.is-hidden, .wb-undo.is-hidden, .wb-setup.is-hidden { display: none; }
 
 .wb-setup { margin: var(--size-4-3); padding: var(--size-4-2) var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background-color: var(--background-primary-alt); }
 .wb-setup-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2) var(--size-4-3); padding: var(--size-4-2) 0; }
@@ -213,3 +219,11 @@ button.wb-cards-open, button.wb-cards-all { height: auto; min-height: 24px; padd
 button.wb-cards-open:hover, button.wb-cards-all:hover { background: none; color: var(--text-normal); }
 .wb-cards button:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }
 button.wb-cards-stop { margin-top: var(--size-4-1); height: auto; min-height: var(--input-height); white-space: normal; }
+
+/* While the coach reads a whole note. */
+.wb-progress-next { margin-top: var(--size-4-1); color: var(--text-normal); font-size: var(--font-ui-small); line-height: 1.4; overflow-wrap: anywhere; }
+.wb-progress-more { margin-top: var(--size-4-1); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.4; overflow-wrap: anywhere; }
+.wb-left { margin-top: var(--size-4-2); height: auto; min-height: var(--input-height); white-space: normal; }
+.wb-progress-more.is-sent { margin: var(--size-4-2) var(--size-4-3) 0; }
+/* The text goes from one line to two and back at each step. */
+.wb-progress-text { min-height: 2lh; align-content: center; }

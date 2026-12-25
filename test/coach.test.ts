@@ -23,7 +23,8 @@ const bad = { ...good, move: 'End with: "The gulls were the only ones who stayed
 function fakes(readReply: unknown, noteReplies: unknown[]) {
   const calls: { messages: Message[]; schema: Record<string, unknown> }[] = [];
   const ports: CoachPorts = {
-    chat: async (messages, schema) => {
+    chat: async (make) => {
+      const { messages, schema } = await make();
       calls.push({ messages, schema: schema as Record<string, unknown> });
       return calls.length === 1 ? readReply : noteReplies.shift();
     },

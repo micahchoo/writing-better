@@ -17,7 +17,7 @@ const hindi = claim('secondary', 'यह वाक्य पहले वाल�
 describe('what else the reader noticed', () => {
   const run = async (claims: unknown[], notes: unknown[] = [], paragraph = P, original?: (q: string) => string | null) => {
     const asked: number[] = [];
-    const r = await coachParagraph({ chat: async (m) => { asked.push(m.length); return asked.length === 1 ? { sayback: 's', job: 'j', claims } : notes.shift(); } }, { find: () => [], cards: new Map(), families: [] }, { title: 't', before: '', paragraph, ...(original ? { original } : {}) });
+    const r = await coachParagraph({ chat: async (make) => { asked.push((await make()).messages.length); return asked.length === 1 ? { sayback: 's', job: 'j', claims } : notes.shift(); } }, { find: () => [], cards: new Map(), families: [] }, { title: 't', before: '', paragraph, ...(original ? { original } : {}) });
     return { ...r, asked: asked.length };
   };
   const good = { source: 'own', quote: 'the seeds in a tin', diagnosis: 'd', move: 'Cut it.', check: '' };

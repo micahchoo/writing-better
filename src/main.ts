@@ -22,7 +22,7 @@ import { NoReading, NotWhole, heardKey, outlineOf, requestsFor, requestsOf } fro
 import type { Heard } from './outline';
 import { Saved, newComputer } from './saved';
 import type { Trouble } from './saved';
-import { Changed, Stopped, chatJson, checkServer, explainError } from './llm';
+import { Changed, Stopped, TextChanged, chatJson, checkServer, explainError } from './llm';
 import type { Fetcher, LlmConfig } from './llm';
 import type { ArgumentState } from './argument';
 import { ANSWER_TOKENS, MOST_WORDS, OBJECTION_SCHEMA, aboutOf, answerOf, requestFor, rootOf } from './objection';
@@ -32,6 +32,10 @@ import type { Whole } from './marks';
 import { oldDownload, oldDownloadText } from './old-download';
 import type { OldDownload } from './old-download';
 import { paragraphAt, paragraphs } from './paragraphs';
+import { isFromOther, paragraphNow, twinAt } from './same-text';
+import { newTally, sweep } from './sweep';
+import type { Skip, Tally } from './sweep';
+import { Turns } from './turns';
 import type { Paragraph } from './paragraphs';
 import { sentIn } from './without-comments';
 import type { Sent } from './without-comments';
@@ -42,7 +46,7 @@ import type { Check, OwnCard, OwnCards } from './own-cards';
 import { notify } from './notices';
 import { SentText } from './sent-text';
 import type { ToSend } from './sent-text';
-import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, forgetTraces, howItWent, isFresh, isWithdrawn, joinCopies, lastRemoval, lastUndone, leftBehind, notesFor, objectionTo, putCoaching, putObjection, putReading, redoReplacement, removeObjection, removePath, renameFolder, renamePath, restorePath, tracesFound, undoRemoval } from './store';
+import { adoptMoved, beforeMoves, clearDone, coachingsFor, coachingsShown, describeReturn, dismiss, dismissReading, followMoves, forgetBefore, forgetTraces, howItWent, isFresh, isWithdrawn, joinCopies, lastRemoval, lastUndone, leftBehind, notesFor, objectionTo, putCoaching, putObjection, putReading, redoReplacement, removeObjection, removePath, renameFolder, renamePath, restorePath, shorten, tracesFound, undoRemoval } from './store';
 import type { Rewritten } from './traces';
 import type { NoteStore, Removal, StoredNote } from './store';
 import { NotesView, VIEW_TYPE } from './view';
@@ -52,6 +56,8 @@ import cardsJson from '../data/cards.json';
 import cuesJson from '../data/cues.json';
 import familiesJson from '../data/families.json';
 
+const NEW_WORDS = 'the text was changed after you asked. What is new was not sent. Ask again to have it read.';
+const WORDS_WAITED = 'the text was changed while your words waited. Nothing was sent.';
 const CHANGED = 'the server address, the model or the API key was changed. Nothing more goes to the old one.';
 const NOT_SENT = 'Not sent: the server or the model is not ready. See the top of the panel.';
 const ANSWERED: Record<Verdict, string> = { stands: 'The model keeps the note.', withdrawn: 'The model took the note back.', open: 'The model did not decide on the note.' };
@@ -60,7 +66,17 @@ const NOTE_GONE = 'This note is not here any more, so nothing can be sent.';
 const NOT_READY = 'This note is still opening. Try again in a moment.';
 const NOT_WHOLE = 'The model could not show that it got all of the text, so nothing is shown. Some servers cut a long text without a word. Give the model a context of 4096 tokens or more (in Ollama: Settings, Context length), or choose a larger model.';
 const NO_READING = 'The model got all of the text, but for most parts it gave no usable line, or one line for many parts. So nothing is shown. Choose a larger model.';
-const BUSY = 'Still at work. Wait for it to finish, or stop it.';
+const BUSY = 'The coach is still at work. Meanwhile you can ask for one paragraph, or answer a note. For more than that, wait for it to finish, or stop it.';
+const HERE_NOW = 'The coach is at this paragraph now.';
+const HERE_NEXT = 'This paragraph is in line already.';
+/** A paragraph with a key pressed in it so lately is still being written. */
+const TYPING_MS = 5000;
+const PAUSE_LOOK_MS = 250;
+/** A run waits so long for a writer who does not pause, in all. */
+const MOST_WAIT_MS = 120_000;
+/** So many paragraphs are named in one line of the head, which stays in view. More would cover the notes. */
+const NAMED = 3;
+const named = (names: string[], glue: string) => `${names.slice(0, NAMED).join(glue)}${names.length > NAMED ? ` and ${names.length - NAMED} more` : ''}`;
 const SECRET = 'writing-better-api-key';
 /** Kept on this computer only: its name, and the files it wrote its notes to. */
 const COMPUTER = 'writing-better-computer';
@@ -72,8 +88,11 @@ const DAMAGED = 'writing-better-damaged';
 /** Obsidian does not say when a sync tool brings a file with an older date than the last save. So the plugin looks by itself. */
 const LOOK_MS = 30_000;
 const NOTICE_MS = 20_000;
+/** So many states of notes are kept in memory, to know which paragraphs stood in one note together. */
+const MOST_SEEN = 50;
 /** A paragraph shorter than this is not worth a model call when coaching a whole note. */
 const MIN_WORDS = 12;
+const isLong = (s: string) => s.split(/\s+/).length >= MIN_WORDS;
 /** A piece shorter than this has no whole that its paragraphs do not show. */
 const LEAST_PIECE = 150;
 /** The most that is read as one piece, as `costOf` counts: about 10,000 words of English. Longer, one line for each part says too little of it. */
@@ -103,6 +122,11 @@ const STAGE_TEXT: Record<Stage, string> = { reading: 'reading', 'writing note': 
 const FOR_OLDER = { sayback: 'A reading of the whole piece. Version 0.6.0 of Writing Better shows it.', emptied: true };
 /** Why a paragraph is not coached. */
 const reasonOf = ({ paragraph, unclear }: Sent) => unclear ?? (paragraph ? 'short' : 'comment');
+/** A sync can delete a file and bring it back, and then it is another object. */
+const isSameFile = (a: TFile | null | undefined, b: TFile) => a?.path === b.path;
+/** The words of a server do not always end like a sentence. */
+const closed = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const counted = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
 
 /** Why this text cannot be read as one piece, or null. */
@@ -133,6 +157,16 @@ interface Typed {
 interface Job {
   file: TFile;
   total: number;
+  /** The writer asked for this one thing, so it goes before the next request of a long run. */
+  isAsked?: true;
+  /** What it is about, for the line that says what is next. */
+  name?: string;
+  /** What goes to the server during a long run, said while it goes. */
+  sends?: () => string;
+  /** Paragraphs can be left when it ends. */
+  isWholeNote?: true;
+  /** It came to its end, and what was asked for was not done. */
+  isInVain?: () => boolean;
   /** Does the same again on the text as it is then. For when a model had to be chosen first. Null: the writer saw where the words go, and that is another place then. */
   again: (() => Promise<void>) | null;
   /** The note that the writer argues with. */
@@ -140,6 +174,26 @@ interface Job {
   work: (cfg: LlmConfig, signal: AbortSignal) => Promise<void>;
   /** `ending` is empty when nothing stopped it. */
   sum: (ending: string) => string;
+}
+
+/** A job that is not over. */
+interface Work {
+  job: Job;
+  stopper: AbortController;
+  /** The settings at the press. */
+  to: LlmConfig;
+  /** With what it sends its text. */
+  cfg: LlmConfig | null;
+  /** It has its turn. */
+  isOn: boolean;
+  text: string;
+  done: number;
+  /** The paragraph that the coach is at, or that was asked for, as it stood then. */
+  at: string | null;
+  /** A long run was under way when it was asked for, or came after it. */
+  isBeside: boolean;
+  /** For how long it had the turn, without what the writer asked for meanwhile. */
+  spent: number;
 }
 
 /**
@@ -160,11 +214,21 @@ export default class WritingBetterPlugin extends Plugin {
   private tab: WritingBetterSettingTab | null = null;
   private data!: CoachData;
   private refreshMarks: () => void = () => {};
-  private runState: RunState = { running: false, text: '', done: 0, total: 0 };
-  private stopper: AbortController | null = null;
+  private runState: RunState = { running: false, text: '', done: 0, total: 0, more: '', left: '', next: '', beside: '', hasLeft: false };
+  /** What is not over yet, in the order of the presses. */
+  private works: Work[] = [];
+  private turns = new Turns();
+  /** The paragraphs of notes that were coached in this session, each set as they stood at one moment, the newest at the end. */
+  private together: Set<string>[] = [];
+  /** What the last work on each note came to, the newest at the end: the writer can come back to a note later. */
+  private results: { file: TFile; text: string; hasLeft: boolean }[] = [];
+  /** What was asked for beside other work and went wrong, until it is asked for again. */
+  private troubles: { file: TFile; key: string; paragraph: string | null; name: string; text: string; isSeen: boolean }[] = [];
+  /** The editor in which the writer typed last. A note can be open in two panes. */
+  private typed: { editor: Editor | null; file: TFile | null; at: number } = { editor: null, file: null, at: 0 };
+  /** The last time that a Coaching was named after. */
+  private lastMade = 0;
   private sentText: SentText | null = null;
-  /** With what the work under way sends its text. */
-  private workingWith: LlmConfig | null = null;
   /** What is missing before coaching can work: the server, or a model on it. */
   private missing: Problem | null = null;
   /** The newest check of the server, and how to leave it for a newer one. */
@@ -233,6 +297,9 @@ export default class WritingBetterPlugin extends Plugin {
       forgetBefore: (key) => void this.change((path) => forgetBefore(this.store, path, key)),
       askAgain: (paragraph) => void this.askAgain(paragraph),
       stop: () => this.stop(),
+      stopArgument: (root) => this.works.find((w) => w.job.about === root)?.stopper.abort(),
+      coachLeft: () => void this.coachLeft(),
+      turnOf: (paragraph, now) => this.turnOf(paragraph, now),
       clearDone: () => void this.clearDone(),
       recheck: () => void this.recheck(),
       useModel: (name) => void this.useModel(name),
@@ -312,7 +379,12 @@ export default class WritingBetterPlugin extends Plugin {
     }));
 
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.follow()));
-    this.registerEvent(this.app.workspace.on('editor-change', () => this.renderPanels()));
+    this.registerEvent(this.app.workspace.on('editor-change', (editor, { file }) => {
+      // In a second pane of the same note Obsidian changes the text too, and tells of it here. The writer is in the one with the focus.
+      const isOther = !editor.hasFocus() && file !== null && isSameFile(this.typed.file, file) && Date.now() - this.typed.at < TYPING_MS;
+      this.typed = { editor: isOther ? this.typed.editor : editor, file, at: Date.now() };
+      this.renderPanels();
+    }));
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.renamed(file, old);
       if (this.settings.cardsPath === old && file instanceof TFile) void this.setCards(file.path);
@@ -321,6 +393,9 @@ export default class WritingBetterPlugin extends Plugin {
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       if (file === this.followed) this.followed = null;
+      // Another file can get this name.
+      this.results = this.results.filter((r) => r.file.path !== file.path);
+      this.troubles = this.troubles.filter((t) => t.file.path !== file.path);
       if (file.path === this.settings.cardsPath) void this.lookAtCards();
       void this.update(removePath(this.store, file.path, Date.now()));
       this.elsewhere.changed();
@@ -631,11 +706,16 @@ export default class WritingBetterPlugin extends Plugin {
   // ---------------------------------------------------------------------------
   // Coaching
 
-  private ports(cfg: LlmConfig, signal?: AbortSignal): CoachPorts {
+  private ports(cfg: LlmConfig, signal: AbortSignal, isAsked = false): CoachPorts {
     return {
-      chat: async (messages, schema, maxTokens) => {
-        if (!this.isStill(cfg)) throw new Changed(CHANGED);
-        return chatJson(cfg, messages, schema, maxTokens, signal);
+      chat: async (make) => {
+        const send = async () => {
+          const { messages, schema, maxTokens } = await make();
+          if (!this.isStill(cfg)) throw new Changed(CHANGED);
+          return chatJson(cfg, messages, schema, maxTokens, signal);
+        };
+        // What was asked for has the turn to its end.
+        return isAsked ? send() : this.turns.run(send, signal);
       },
     };
   }
@@ -646,9 +726,9 @@ export default class WritingBetterPlugin extends Plugin {
     return cfg.baseUrl === baseUrl && cfg.model === model && cfg.apiKey === apiKey;
   }
 
-  /** Text goes only where the settings say, so work for another place ends at once. */
+  /** Text goes only where the settings say, so work for another place ends at once. So does what waits in line: the panel named the old place when it was asked for. */
   private endIfChanged(): void {
-    if (this.workingWith && !this.isStill(this.workingWith)) this.stopper?.abort(new Changed(CHANGED));
+    for (const w of this.works) if (!this.isStill(w.cfg ?? w.to) && (w.cfg || w.isBeside || !w.isOn)) w.stopper.abort(new Changed(CHANGED));
   }
 
   /** The editor the owner is looking at, read before anything opens. */
@@ -659,7 +739,7 @@ export default class WritingBetterPlugin extends Plugin {
 
   private viewOf(file: TFile | null): MarkdownView | null {
     if (!file) return null;
-    return this.app.workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === file) ?? null;
+    return this.app.workspace.getLeavesOfType('markdown').map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file?.path === file.path) ?? null;
   }
 
   private followedView(): MarkdownView | null {
@@ -738,141 +818,419 @@ export default class WritingBetterPlugin extends Plugin {
     if (!p) return void notify('Click inside a paragraph of prose first.');
     const { paragraph, unclear } = sentIn(text)(p);
     if (!paragraph) return void notify(notSent(unclear), NOTICE_MS);
-    await this.coach(at.file, [p], text, 0);
+    await this.coach(at.file, [p], text, 0, '', true);
   }
 
   private async coachWholeNote(): Promise<void> {
     const at = this.editor();
     if (!at) return void notify(this.openFirst());
-    const text = await this.textOf(at.file);
-    if (text === null) return void notify(NOT_READY);
+    await this.coachFile(at.file);
+  }
+
+  /** What the last run did not come to, and what was written since. */
+  private async coachLeft(): Promise<void> {
+    if (this.followed && this.resultOf(this.followed)) await this.coachFile(this.followed);
+  }
+
+  /** The paragraphs of a note that can be coached, and why others cannot. */
+  private coachable(text: string): { long: Paragraph[]; hidden: string } {
     const seen = new Set<string>();
     const sent = sentIn(text);
-    const isLong = (s: string) => s.split(/\s+/).length >= MIN_WORDS;
-    const all = paragraphs(text).filter((p) => isLong(p.text) && !seen.has(p.text) && seen.add(p.text));
-    const long = all.filter((p) => isLong(sent(p).paragraph));
-    const hidden = notCoached(all.filter((p) => !long.includes(p)).map((p) => reasonOf(sent(p))));
+    const once = (ps: Paragraph[]) => ps.filter((p) => !seen.has(p.text) && seen.add(p.text));
+    const all = paragraphs(text).filter((p) => isLong(p.text));
+    // First those that can go: the same words can stand in a comment too.
+    const long = once(all.filter((p) => isLong(sent(p).paragraph)));
+    return { long, hidden: notCoached(once(all).map((p) => reasonOf(sent(p)))) };
+  }
+
+  private async coachFile(file: TFile): Promise<void> {
+    if (this.longRun()) return void notify(BUSY);
+    const text = await this.textOf(file);
+    if (text === null) return void notify(NOT_READY);
+    const { long, hidden } = this.coachable(text);
     const also = hidden && ` ${hidden}`;
     if (!long.length) return void notify(`This note has no paragraph long enough to coach.${also}`, also ? NOTICE_MS : undefined);
     const code = codeOfCards((await this.cardsNow()).cards);
-    const ps = long.filter((p) => !isFresh(this.store, at.file.path, p.text, code));
+    const ps = long.filter((p) => !isFresh(this.store, file.path, p.text, code));
     if (!ps.length) {
-      this.setRun({ text: `${hidden ? 'Every other paragraph' : 'Every paragraph'} is already coached. Edit one, or use Coach again on its group.${also}` });
+      this.tell(file, `${hidden ? 'Every other paragraph' : 'Every paragraph'} is already coached. Edit one, or use Coach again on its group.${also}`, false);
       return void this.openPanel();
     }
-    await this.coach(at.file, ps, text, long.length - ps.length, also);
+    await this.coach(file, ps, text, long.length - ps.length, also);
   }
 
   private async askAgain(coached: string): Promise<void> {
-    if (this.followed) await this.coachAgain(this.followed, [coached]);
+    if (this.followed) await this.coachAgain(this.followed, [coached], '', true);
   }
 
   /** Coach these paragraphs as they are in the note now. */
-  private async coachAgain(file: TFile, before: string[], also = ''): Promise<void> {
+  private async coachAgain(file: TFile, before: string[], also = '', isAsked = false): Promise<void> {
     const text = await this.textOf(file);
     if (text === null) return void notify(NOT_READY);
-    const now = new Set(before.map((was) => wholeParagraph(text, was)?.from));
-    const ps = paragraphs(text).filter((p) => now.has(p.from));
-    if (!ps.length) return void notify('That paragraph is no longer in the note.');
     const sent = sentIn(text);
+    const all = paragraphs(text);
+    const now = new Set(before.map((was) => (all.find((p) => p.text === was && sent(p).paragraph) ?? wholeParagraph(text, was))?.from));
+    const ps = all.filter((p) => now.has(p.from));
+    if (!ps.length) return void notify('That paragraph is no longer in the note.');
     const open = ps.filter((p) => sent(p).paragraph);
     const [first] = ps;
     if (!open.length) return void notify(notSent(first ? sent(first).unclear : null), NOTICE_MS);
     const hidden = notCoached(ps.filter((p) => !open.includes(p)).map((p) => reasonOf(sent(p))));
-    await this.coach(file, open, text, 0, hidden ? ` ${hidden}` : also);
+    await this.coach(file, open, text, 0, hidden ? ` ${hidden}` : also, isAsked);
   }
 
-  /** One run at a time. It ends by itself, by a fault or by a stop, and then says what it came to. */
-  private async run(job: Job): Promise<void> {
-    if (this.runState.running) return void notify(BUSY);
+  /** The run over a whole note or a whole piece. There is one at a time. */
+  private longRun(): Work | undefined {
+    return this.works.find((w) => !w.job.isAsked);
+  }
+
+  /** It ends by itself, by a fault or by a stop, and then says what it came to. */
+  private async run(job: Job, at: string | null = null): Promise<void> {
+    if (!job.isAsked && this.longRun()) return void notify(BUSY);
     // Before anything is awaited: a second press must find this one.
     const stopper = new AbortController();
-    this.stopper = stopper;
+    const { signal } = stopper;
+    const work: Work = { job, stopper, to: this.llmConfig(), cfg: null, isOn: false, text: 'Checking the server…', done: 0, at, isBeside: false, spent: 0 };
+    this.works.push(work);
+    if (this.longRun()) for (const w of this.works) if (w.job.isAsked) w.isBeside = true;
     this.waiting = null;
     const last = this.runState.text;
-    this.setRun({ running: true, text: 'Checking the server…', done: 0, total: job.total, about: job.about });
+    const key = job.about ?? at ?? '';
+    this.troubles = this.troubles.filter((t) => t.key !== '' && !(isSameFile(t.file, job.file) && (!job.isAsked || t.key === key)));
+    this.drawRun();
     let text = '';
-    let cfg: LlmConfig | null = null;
-    try {
-      await this.openPanel();
-      cfg = await Promise.race([this.recheck(), aborted(stopper.signal)]);
-      if (stopper.signal.aborted) text = 'Stopped. No text was sent.';
+    let trouble = '';
+    /** The card on the screen tells how the argument goes. */
+    const isInCard = () => job.about !== undefined && this.panels().some((view) => view.isArguing(job.about ?? ''));
+    const go = async () => {
+      work.isOn = true;
+      this.drawRun();
+      const cfg = await Promise.race([this.recheck(), aborted(signal)]);
+      if (signal.reason instanceof Changed) throw signal.reason;
+      if (signal.aborted) text = 'Stopped. No text was sent.';
       else if (cfg) {
-        this.workingWith = cfg;
-        await job.work(cfg, stopper.signal);
+        work.cfg = cfg;
+        await job.work(cfg, signal);
         text = job.sum('');
+        if (job.isInVain?.()) trouble = text;
       } else {
         if (job.again) this.waiting = { file: job.file, again: job.again };
         text = job.again ? 'This cannot start yet. See below.' : job.sum(NOT_SENT);
+        trouble = text;
       }
+    };
+    try {
+      await this.openPanel();
+      await (job.isAsked ? this.turns.ask(go, signal) : go());
     } catch (e) {
-      if (e instanceof Changed || stopper.signal.reason instanceof Changed) text = job.sum(`Stopped: ${CHANGED}`);
-      else if (e instanceof Stopped) text = job.sum('Stopped');
+      const changed = e instanceof Changed ? e : signal.reason instanceof Changed ? signal.reason : null;
+      if (changed) text = trouble = job.sum(`Stopped: ${changed.message}`);
+      else if (e instanceof Stopped) text = work.isOn ? job.sum('Stopped') : 'Stopped. No text was sent.';
       else {
-        const message = e instanceof NotWhole ? NOT_WHOLE : e instanceof NoReading ? NO_READING : explainError(e instanceof Error ? e.message : String(e), cfg ?? this.settings);
-        text = job.sum(`Stopped: ${message}`);
+        const message = e instanceof NotWhole ? NOT_WHOLE : e instanceof NoReading ? NO_READING : explainError(e instanceof Error ? e.message : String(e), work.cfg ?? this.settings);
+        text = trouble = job.sum(`Stopped: ${closed(message)}`);
         // The card says it where the writer looks.
-        if (!this.panels().some((view) => view.saysInCard())) notify(`Writing Better: ${message}`, NOTICE_MS);
+        if (!isInCard()) notify(`Writing Better: ${message}`, NOTICE_MS);
       }
     } finally {
-      if (this.panels().some((view) => view.saysInCard())) text = last;
-      this.stopper = null;
-      this.workingWith = null;
-      // The writer can be in another note by now.
-      this.setRun({ running: false, about: undefined, text: text !== last && this.followed && this.followed !== job.file ? `“${job.file.basename}”: ${text}` : text });
+      const wasInCard = isInCard();
+      const hasLeft = job.isWholeNote || this.resultOf(job.file)?.hasLeft ? await this.hasLeft(job.file) : false;
+      this.works = this.works.filter((w) => w !== work);
+      if (wasInCard) this.runState = { ...this.runState, text: last };
+      else if (work.isBeside || (job.isAsked && this.works.length)) {
+        // It does not take the place of what the long run came to. Its notes are in the list; only a trouble must be told.
+        const said = job.about === undefined ? trouble : text;
+        if (said) this.troubles.push({ file: job.file, key, paragraph: at, name: sentence(job.name ?? ''), text: said, isSeen: false });
+      } else this.keep(job.file, text, hasLeft);
+      if (!this.works.length && !(wasInCard && !work.isBeside)) this.runState = { ...this.runState, ...this.resultFor(this.followed, true) };
+      this.drawRun(job.isAsked);
     }
   }
 
-  private async coach(file: TFile, ps: Paragraph[], text: string, skipped: number, hidden = ''): Promise<void> {
+  private resultOf(file: TFile) {
+    return this.results.find((r) => isSameFile(r.file, file));
+  }
+
+  private keep(file: TFile, text: string, hasLeft: boolean): void {
+    this.results = [...this.results.filter((r) => !isSameFile(r.file, file)), { file, text, hasLeft }];
+  }
+
+  /**
+   * What the last work on this note came to. If there was none, or if work on
+   * another note is over just now (`isNews`), what the newest one came to.
+   */
+  private resultFor(file: TFile | null, isNews = false): Pick<RunState, 'text' | 'hasLeft'> {
+    const result = (!isNews && file && this.resultOf(file)) || this.results.at(-1);
+    if (!result) return { text: '', hasLeft: false };
+    if (!file || isSameFile(result.file, file)) return { text: result.text, hasLeft: result.hasLeft && file !== null };
+    return { text: result.text && `“${result.file.basename}”: ${result.text}`, hasLeft: false };
+  }
+
+  /** A trouble with a paragraph goes with it: after an edit or a cut, those words are not in the note any more. */
+  private forgetTroubles(): void {
+    if (!this.troubles.some((t) => t.paragraph !== null)) return;
+    const cur = this.current();
+    if (!cur || cur.text === null) return;
+    const all = new Set(paragraphs(cur.text).map((p) => p.text));
+    this.troubles = this.troubles.filter((t) => t.paragraph === null || t.file.path !== cur.path || all.has(t.paragraph));
+  }
+
+  /** What went wrong beside the work, each trouble once with all that it is about. */
+  private beside(): string {
+    this.forgetTroubles();
+    const byText = new Map<string, string[]>();
+    // The newest first: many of them are more than the panel shows at once.
+    for (const { file, name, text, isSeen } of [...this.troubles].reverse()) {
+      const isHere = isSameFile(this.followed, file);
+      if (!isHere && isSeen) continue;
+      const names = byText.get(text) ?? [];
+      byText.set(text, [...names, `${isHere ? '' : `“${file.basename}”: `}${name}`]);
+    }
+    return [...byText].map(([text, names]) => {
+      const all = names.filter(Boolean);
+      return `${all.length ? `${named(all, ', ')}: ` : ''}${text}`;
+    }).join(' ');
+  }
+
+  private tell(file: TFile, text: string, hasLeft = this.resultOf(file)?.hasLeft ?? false): void {
+    if (this.works.length) this.troubles = [...this.troubles.filter((t) => t.key !== ''), { file, key: '', paragraph: null, name: '', text, isSeen: false }];
+    else {
+      this.keep(file, text, hasLeft);
+      this.runState = { ...this.runState, ...this.resultFor(this.followed, true) };
+    }
+    this.runState = { ...this.runState, beside: this.beside() };
+    this.renderPanels();
+  }
+
+  /** The panel's line on the work: what is under way, what is next, and what a long run sends. */
+  /** @param isBetween One thing that was asked for is over, and the next one begins at once. The line on what is next waits for that: a screen reader reads each change of it. */
+  private drawRun(isBetween = false): void {
+    this.runState = { ...this.runState, beside: this.beside() };
+    const [first] = this.works;
+    if (!first) {
+      this.runState = { ...this.runState, running: false, about: undefined, more: '', left: '', next: '' };
+      return this.renderPanels();
+    }
+    const long = this.longRun();
+    const main = long ?? first;
+    const others = this.works.filter((w) => w !== main);
+    const on = others.find((w) => w.isOn);
+    const waiting = others.filter((w) => w !== on);
+    this.runState = {
+      ...this.runState,
+      running: true,
+      text: main.text,
+      done: main.done,
+      total: main.job.total,
+      about: this.works.length === 1 ? first.job.about : undefined,
+      more: long?.job.sends?.() ?? '',
+      left: long?.job.isWholeNote ? `Each paragraph goes as it stands then. ${long.done && long.spent ? timeLeft((long.spent / long.done) * (long.job.total - long.done)) : ''}`.trim() : '',
+      next: isBetween && !on && waiting.length ? this.runState.next : [on ? `Now ${on.job.name ?? ''}, then the rest.` : '', waiting.length ? `Next: ${named(waiting.map((w) => w.job.name ?? ''), ', then ')}.` : ''].filter(Boolean).join(' '),
+      hasLeft: false,
+    };
+    this.renderPanels();
+  }
+
+  private showWork(signal: AbortSignal, next: { text?: string; done?: number; total?: number; at?: string | null }): void {
+    const work = this.works.find((w) => w.stopper.signal === signal);
+    if (!work) return;
+    const { total, ...rest } = next;
+    if (total !== undefined) work.job.total = total;
+    Object.assign(work, rest);
+    this.drawRun();
+  }
+
+  /** Is this paragraph in line, or under way? By its words when it was coached, or as they stand now. */
+  private turnOf(coached: string, now: string | null): 'now' | 'next' | null {
+    const { followed } = this;
+    if (!followed) return null;
+    const its = this.works.filter((w) => isSameFile(w.job.file, followed) && w.at !== null && (w.at === coached || w.at === now));
+    if (its.some((w) => w.isOn)) return 'now';
+    return its.length ? 'next' : null;
+  }
+
+  private async hasLeft(file: TFile): Promise<boolean> {
+    const text = this.app.vault.getFileByPath(file.path) && await this.textOf(file);
+    return typeof text === 'string' && this.coachable(text).long.some((p) => !isFresh(this.store, file.path, p.text));
+  }
+
+  /** Is the writer in the middle of this paragraph? */
+  /** @param since What was typed before the press for a run is over: the press says so. */
+  private isTypingIn(file: TFile, p: Paragraph, since: number): boolean {
+    if (!isSameFile(this.typed.file, file) || this.typed.at < since || Date.now() - this.typed.at > TYPING_MS) return false;
+    const { editor } = this.typed;
+    const at = editor?.posToOffset(editor.getCursor());
+    return at !== undefined && at >= p.from && at <= p.to;
+  }
+
+  private async coach(file: TFile, ps: Paragraph[], text: string, skipped: number, hidden = '', isAsked = false): Promise<void> {
+    const [first] = ps;
+    if (isAsked) {
+      const its = this.works.filter((w) => isSameFile(w.job.file, file) && w.at === first?.text);
+      // Asked for twice, it would be read twice.
+      if (its.length) return void notify(its.some((w) => w.isOn) ? HERE_NOW : HERE_NEXT);
+    }
     const run = Date.now();
-    const sent = sentIn(text);
+    // What stood in the note at the press. What is not in here later is new, or an edit of one of these.
+    const known = paragraphs(text).map((p) => p.text);
+    /** Where in `known` it stood: the same words can stand there twice. */
+    const places = new Map(ps.map((p) => [p.text, paragraphs(text).findIndex((x) => x.from === p.from)]));
+    /** A paragraph that changed more than once, as it was seen last. */
+    const seen = new Map<string, string>();
+    const code = codeOfCards(this.ownCards?.cards ?? []);
+    const tally: Tally = newTally();
+    const unread: ReturnType<typeof reasonOf>[] = [];
     let made = 0;
-    let done = 0;
     let lost = 0;
     let twice = 0;
     const checks: Check[] = [];
-    let isDeleted = false;
-    await this.run({
+    const isMany = !isAsked;
+    let waited = 0;
+    const job: Job = {
       file,
       total: ps.length,
-      again: () => this.coachAgain(file, ps.map((p) => p.text), hidden),
+      ...(isAsked ? { isAsked, name: `“${shorten(first?.text ?? '')}”` } : { isWholeNote: true, sends: () => `Each paragraph goes to ${this.where()} as it stands when its turn comes, with the paragraph before it and the title of the note. So what you write there meanwhile can go too.` }),
+      isInVain: () => tally.read === 0,
+      again: () => this.coachAgain(file, ps.map((p) => p.text), hidden, isAsked),
       work: async (cfg, signal) => {
-        for (const [i, p] of ps.entries()) {
-          const where = ps.length > 1 ? `Paragraph ${i + 1} of ${ps.length}: ` : '';
+        const work = this.works.find((w) => w.job === job);
+        this.sawTogether(text);
+        // During a long run the panel says that new words can go too. Without one it does not, so they do not.
+        const isQuiet = () => isAsked && !this.longRun();
+        type Found = { p: Paragraph; text: string };
+        const find = async (was: string): Promise<Found | Skip | null> => {
+          if (!this.app.vault.getFileByPath(file.path)) return null;
+          const now = await this.textOf(file);
+          if (signal.aborted) throw new Stopped();
+          if (now === null) return this.app.vault.getFileByPath(file.path) ? 'opening' : null;
+          const all = paragraphs(now);
+          const at = places.get(was);
+          const p = paragraphNow(all, seen.get(was) ?? was, known, at) ?? paragraphNow(all, was, known, at);
+          if (!p) return 'gone';
+          if (isQuiet() && p.text !== was) throw new Changed(NEW_WORDS);
+          seen.set(was, p.text);
+          // The writer asked for it meanwhile, or took an edit back.
+          const isBack = p.text !== was && isFresh(this.store, file.path, p.text, code);
+          if (isMany && (isBack || coachingsFor(this.store, file.path).some((c) => c.paragraph === p.text && !c.carried && c.at > run))) return 'fresh';
+          const it = sentIn(now)(p);
+          if (!it.paragraph || (isMany && !isLong(it.paragraph))) {
+            if (it.paragraph && !isLong(p.text)) return 'gone';
+            unread.push(reasonOf(it));
+            return 'hidden';
+          }
+          return isMany && this.isTypingIn(file, p, run) ? 'typing' : { p, text: now };
+        };
+        const read = async ({ p, text }: Found): Promise<void> => {
+          const where = isMany ? `Paragraph ${(work?.done ?? 0) + 1} of ${ps.length}: ` : '';
           let no: Check = '';
           const cards = async () => {
-            const read = await this.cardsNow();
-            no = read.no;
-            return read.cards;
+            const its = await this.cardsNow();
+            no = its.no;
+            return its.cards;
           };
-          const r = await coachParagraph(this.ports(cfg, signal), this.data, { title: file.basename, ...sent(p), cards }, {
-            signal,
-            onStage: (stage) => this.setRun({ text: `${where}${STAGE_TEXT[stage]}…` }),
-          });
-          isDeleted = !this.app.vault.getFileByPath(file.path);
-          if (isDeleted) return;
-          const now = Date.now();
-          const notes: StoredNote[] = [...r.notes, ...r.fromCards].map((n, k) => ({ ...n, id: `${now}-${i}-${k}-${this.saved.computer}`, paragraph: p.text, at: now }));
-          made += notes.length;
-          lost += r.lostCards;
-          twice += r.twiceCards;
-          const code = codeOfCards(r.checked);
-          checks.push(r.cardsTrouble ?? (code === undefined ? no : { code }));
-          done++;
-          this.setRun({ done });
-          // Against the text the paragraph was taken from. The disk can be behind the editor, and the editor moves on during a run.
-          const coaching = withBefore(this.store, file.path, text, { id: `${now}.${i}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at: now, notes, by: cfg.model, asides: r.asides, ...(r.unshown ? { unshown: r.unshown } : {}), ...(code === undefined ? {} : { cards: code }) });
-          await this.update(putCoaching(this.store, file.path, text, coaching, now, run));
-        }
+          let now = text;
+          let { from } = p;
+          const first = sentIn(text)(p);
+          const around = async (isSent: boolean) => {
+            const next = this.app.vault.getFileByPath(file.path) && await this.textOf(file);
+            const stood = paragraphs(now);
+            const it = next === null ? null : twinAt(paragraphs(next), p.text, stood.map((x) => x.text), stood.findIndex((x) => x.from === from));
+            const sent = next === null || !it ? null : sentIn(next)(it);
+            if (next === null || sent?.paragraph !== first.paragraph) throw new TextChanged();
+            if (isSent && isQuiet() && sent.before !== first.before) throw new Changed(NEW_WORDS);
+            now = next;
+            from = it?.from ?? from;
+            return { title: file.basename, before: sent.before };
+          };
+          const began = Date.now();
+          this.showWork(signal, { at: p.text });
+          try {
+            const r = await coachParagraph(this.ports(cfg, signal, isAsked), this.data, { title: file.basename, ...first, now: around, cards }, {
+              signal,
+              onStage: (stage) => this.showWork(signal, { text: `${where}${STAGE_TEXT[stage]}…` }),
+            });
+            if (!this.app.vault.getFileByPath(file.path)) return;
+            // Two runs can end a paragraph in one millisecond, and its name is made of that.
+            const at = this.lastMade = Math.max(Date.now(), this.lastMade + 1);
+            const notes: StoredNote[] = [...r.notes, ...r.fromCards].map((n, k) => ({ ...n, id: `${at}-${work?.done ?? 0}-${k}-${this.saved.computer}`, paragraph: p.text, at }));
+            made += notes.length;
+            lost += r.lostCards;
+            twice += r.twiceCards;
+            const its = codeOfCards(r.checked);
+            checks.push(r.cardsTrouble ?? (its === undefined ? no : { code: its }));
+            // Against the text in which the paragraph stood when the last of it went. The writer can have changed it since.
+            this.sawTogether(now);
+            const doc = this.withCut(file, now, p.text);
+            const coaching = withBefore(this.store, file.path, doc, { id: `${at}.${work?.done ?? 0}.${this.saved.computer}`, paragraph: p.text, sayback: r.sayback, job: r.job, at, notes, by: cfg.model, asides: r.asides, ...(r.unshown ? { unshown: r.unshown } : {}), ...(its === undefined ? {} : { cards: its }) });
+            await this.update(putCoaching(this.store, file.path, doc, coaching, at, run));
+            // It was read after all.
+            this.troubles = this.troubles.filter((t) => t.key !== p.text || !isSameFile(t.file, file));
+          } finally {
+            if (work) work.spent += Date.now() - began;
+            this.showWork(signal, { at: isMany ? null : p.text });
+          }
+        };
+        const pass = async (ms: number) => {
+          await Promise.race([new Promise((done) => window.setTimeout(done, ms)), aborted(signal)]);
+          if (signal.aborted) throw signal.reason instanceof Changed ? signal.reason : new Stopped();
+        };
+        await sweep(ps.map((p) => p.text), {
+          find,
+          read,
+          pause: async (ms, reason) => {
+            this.showWork(signal, { text: `${closed(explainError(reason.message, cfg))} The next try is in ${ms / 1000} seconds.` });
+            await pass(ms);
+          },
+          waitForWriter: async () => {
+            if (waited >= MOST_WAIT_MS) return false;
+            waited += PAUSE_LOOK_MS;
+            this.showWork(signal, { text: 'Waiting for a pause in your writing…' });
+            await pass(PAUSE_LOOK_MS);
+            return true;
+          },
+          onOver: (done) => this.showWork(signal, { done }),
+        }, tally, isMany);
       },
       sum: (ending) => {
-        const skip = skipped ? ` ${skipped} already coached, skipped.` : '';
+        const already = skipped + tally.skipped.fresh;
+        const skip = already ? ` ${already} already coached, skipped.` : '';
         const unseen = (n: number, why: string) => (n ? ` ${counted(n, 'place')} for your cards ${n === 1 ? 'is' : 'are'} not shown: the words ${why}.` : '');
         const own = `${describeChecks(checks, (message) => explainError(message, this.settings))}${unseen(lost, 'are not in the paragraph')}${unseen(twice, 'are there more than once')}`;
-        const stop = isDeleted ? 'Stopped: the note was deleted.' : ending === 'Stopped' ? `Stopped after ${done} of ${counted(ps.length, 'paragraph')}.` : ending;
-        return `${stop ? `${stop}${made ? ` ${counted(made, 'note')} so far.` : ''}` : `${counted(made, 'note')} on ${counted(done, 'paragraph')}.`}${skip}${own}${hidden}`;
+        const { typing, opening, gone } = tally.skipped;
+        const out = [
+          tally.failed ? `${tally.failed} not read, for ${tally.failed === 1 ? 'it' : 'they'} failed twice: ${closed(explainError(tally.reason?.message ?? '', this.settings))}` : '',
+          typing ? `${typing} not read, for you were writing in it.` : '',
+          opening ? `${opening} not read, for the note was still opening.` : '',
+          gone ? `${gone} not read: cut, split or written anew before ${gone === 1 ? 'its' : 'their'} turn.` : '',
+          unread.length ? notCoached(unread) : '',
+        ].filter(Boolean).map((s) => ` ${s}`).join('');
+        const stop = tally.isDeleted ? 'Stopped: the note was deleted.' : ending === 'Stopped' ? `Stopped after ${tally.read} of ${counted(ps.length, 'paragraph')}.` : ending;
+        return `${stop ? `${stop}${made ? ` ${counted(made, 'note')} so far.` : ''}` : `${counted(made, 'note')} on ${counted(tally.read, 'paragraph')}.`}${skip}${out}${own}${hidden}`;
       },
-    });
+    };
+    await this.run(job, isAsked ? first?.text ?? null : null);
+  }
+
+  private sawTogether(text: string): void {
+    const all = new Set(paragraphs(text).map((p) => p.text));
+    const last = this.together.at(-1);
+    if (last?.size === all.size && [...all].every((p) => last.has(p))) return;
+    this.together = [...this.together.slice(1 - MOST_SEEN), all];
+  }
+
+  /**
+   * The text for judging which older notes the coaching of `now` replaces. A
+   * paragraph that the writer has cut for a moment, to paste it at another
+   * place, is put back in. Without it, its notes would be taken for notes on
+   * the paragraph that is most like it, and go. If that one, or what it was
+   * before an edit, stood in the note beside the cut one, they are two.
+   */
+  private withCut(file: TFile, text: string, now: string): string {
+    const at = paragraphs(text).find((p) => p.text === now)?.from ?? -1;
+    if (at < 0) return text;
+    const cut = coachingsFor(this.store, file.path).map((c) => c.paragraph).filter((p) => p && !text.includes(p) && this.together.some((all) => all.has(p) && isFromOther(all, p, now)));
+    const whole = `${text.slice(0, at)}${[...new Set(cut)].map((p) => `${p}\n\n`).join('')}${text.slice(at)}`;
+    return cut.length && paragraphs(whole).some((p) => p.text === now) ? whole : text;
   }
 
   // ---------------------------------------------------------------------------
@@ -1030,10 +1388,10 @@ export default class WritingBetterPlugin extends Plugin {
   }
 
   private async readFile(file: TFile): Promise<void> {
-    if (this.runState.running) return void notify(BUSY);
-    const text = await this.textOf(file);
+    if (this.longRun()) return void notify(BUSY);
+    let text = await this.textOf(file);
     if (text === null) return void notify(NOT_READY);
-    const piece = this.pieceIn(file.path, text);
+    let piece = this.pieceIn(file.path, text);
     const no = refusal(piece);
     if (no !== null) return void notify(no, NOTICE_MS);
     if (!this.heardOf(piece).size) for (const u of piece.units) this.heard.parts.delete(heardKey(u));
@@ -1042,14 +1400,53 @@ export default class WritingBetterPlugin extends Plugin {
     await this.run({
       file,
       total: requestsFor(piece, known),
+      sends: () => `Each part goes to ${this.where()} as it stands when its turn comes, with the title of the note. So what you write meanwhile can go too.`,
       again: () => this.readFile(file),
       work: async (cfg, signal) => {
         const start = Date.now();
-        const heard = await outlineOf({ ...this.ports({ ...cfg, timeoutMs: PIECE_TIMEOUT_MS }, signal), random: Math.random }, file.basename, piece, {
-          signal,
-          known,
-          onStep: (done, total) => this.setRun({ done, total, text: `Reading the parts: request ${done + 1} of about ${total}. ${done ? timeLeft(((Date.now() - start) / done) * (total - done)) : 'The time that is left shows after the first answer.'}` }),
-        });
+        let went = 0;
+        let title = file.basename;
+        const partKey = (u: Piece['units'][number]) => JSON.stringify([u.before, u.text]);
+        const stands = async (units: Piece['units']) => {
+          const next = this.app.vault.getFileByPath(file.path) && await this.textOf(file);
+          if (next === null || file.basename !== title) return false;
+          const there = next === text ? null : new Set(pieceOf(next).units.map(partKey));
+          return units.every((u) => there?.has(partKey(u)) ?? true);
+        };
+        const readParts = async (): Promise<Awaited<ReturnType<typeof outlineOf>> | null> => {
+          for (;;) {
+            const before = went;
+            try {
+              return await outlineOf({ ...this.ports({ ...cfg, timeoutMs: PIECE_TIMEOUT_MS }, signal), random: Math.random, stands }, title, piece, {
+                signal,
+                known,
+                onStep: (n, all) => {
+                  went = before + n;
+                  const total = before + all;
+                  this.showWork(signal, { done: went, total, text: `Reading the parts: request ${went + 1} of about ${total}. ${went ? timeLeft(((Date.now() - start) / went) * (total - went)) : 'The time that is left shows after the first answer.'}` });
+                },
+              });
+            } catch (e) {
+              if (!(e instanceof TextChanged)) throw e;
+            }
+            // Go on with the text as it is now. The parts that were read and did not change are known.
+            const next = this.app.vault.getFileByPath(file.path) && await this.textOf(file);
+            if (signal.aborted) throw new Stopped();
+            if (next === null) {
+              result = this.app.vault.getFileByPath(file.path) ? `Stopped. ${NOT_READY}` : 'Stopped: the note was deleted.';
+              return null;
+            }
+            [text, title, piece] = [next, file.basename, pieceOf(next)];
+            const why = refusal(piece);
+            if (why !== null) {
+              result = `Stopped: the text was changed. ${why}`;
+              return null;
+            }
+          }
+        };
+        const heard = await readParts();
+        if (!heard || text === null) return;
+        const read = text;
         const now = await this.textOf(file);
         if (signal.aborted) throw new Stopped();
         if (!this.app.vault.getFileByPath(file.path)) {
@@ -1059,9 +1456,9 @@ export default class WritingBetterPlugin extends Plugin {
         const at = Date.now();
         const parts = piece.units.map((u, i) => {
           const h = heard[i];
-          return { opening: openingOf(text, u), says: h?.says ?? null, ...(h ? { person: h.person, tense: h.tense } : {}) };
+          return { opening: openingOf(read, u), says: h?.says ?? null, ...(h ? { person: h.person, tense: h.tense } : {}) };
         });
-        await this.update(putReading(this.store, file.path, now ?? text, { id: `${at}.w.${this.saved.computer}`, paragraph: '', ...FOR_OLDER, job: '', at, notes: [], piece: { words: piece.words, skipped: piece.skipped, mark: piece.mark, parts } }, at));
+        await this.update(putReading(this.store, file.path, now ?? read, { id: `${at}.w.${this.saved.computer}`, paragraph: '', ...FOR_OLDER, job: '', at, notes: [], piece: { words: piece.words, skipped: piece.skipped, mark: piece.mark, parts } }, at));
         const unread = heard.filter((h) => h === null).length;
         result = `Read ${unread ? `${parts.length - unread} of ` : ''}${counted(parts.length, 'part')}.${unread ? ' For the others, the model gave no usable answer.' : ''}`;
       },
@@ -1128,7 +1525,8 @@ export default class WritingBetterPlugin extends Plugin {
   private argumentOn(n: StoredNote): ArgumentState {
     const root = rootOf(n.id);
     const { words = '', isOpen = false, says = '' } = this.arguments.get(root) ?? {};
-    const isRunning = this.runState.running && this.runState.about === root;
+    const work = this.works.find((w) => w.job.about === root);
+    const isRunning = work !== undefined;
     const cur = this.current();
     const isThere = cur?.coachings.some((c) => c.notes.some((x) => rootOf(x.id) === root)) ?? false;
     const objection = isThere ? objectionTo(this.store, n.id) : null;
@@ -1139,7 +1537,7 @@ export default class WritingBetterPlugin extends Plugin {
     const now = objection && at && text !== null ? paragraphHolding(text, at.from) : null;
     const changed = !objection ? '' : isDead ? 'The words of this note are not in the text any more. This answer is about the text before that.'
       : now !== null && aboutOf(now) !== objection.about ? 'The paragraph has changed since. This answer is about the words before that.' : '';
-    return { draft: words, isOpen, says, isRunning, objection, changed, isDead, line: !isForm ? '' : isDead && !isRunning ? `${isThere ? WORDS_GONE : NOTE_GONE} Your words stay here until Obsidian closes.` : this.offerOn(n, text) };
+    return { draft: words, isOpen, says, isRunning, isWaiting: isRunning && !work.isOn, objection, changed, isDead, line: !isForm ? '' : isDead && !isRunning ? `${isThere ? WORDS_GONE : NOTE_GONE} Your words stay here until Obsidian closes.` : this.offerOn(n, text) };
   }
 
   /** While the person types in the note, the last line stays, and is made anew at a pause. A press always looks again. */
@@ -1165,9 +1563,10 @@ export default class WritingBetterPlugin extends Plugin {
 
   /** One press, one request. The note changes only if a whole answer comes. */
   private async argue(id: string): Promise<void> {
-    if (this.runState.running) return void notify(BUSY);
     const file = this.followed;
     const root = rootOf(id);
+    const isUnderWay = () => this.works.some((w) => w.job.about === root);
+    if (isUnderWay()) return;
     const words = this.arguments.get(root)?.words.trim() ?? '';
     const say = (says: string) => this.setArgument(root, { says, isOpen: true });
     if (!words) return say('Write what the note gets wrong first. Nothing was sent.');
@@ -1182,18 +1581,28 @@ export default class WritingBetterPlugin extends Plugin {
     // While the text was fetched, the settings can have changed, or another press can have come first.
     if (seen !== this.where()) return say(`Not sent: ${CHANGED}`);
     // Two presses can both have waited for the text.
-    if (this.runState.running) return;
+    if (isUnderWay()) return;
     let verdict: Verdict | null = null;
     const asked = { ...it.asked, objection: words };
     let isSaid = false;
     await this.run({
       file,
       total: 1,
+      isAsked: true,
+      name: `your words about “${shorten(it.asked.quote)}”`,
       about: root,
       again: null,
       work: async (cfg, signal) => {
-        this.setRun({ text: 'The model reads the text of a note again…' });
-        const answer = answerOf(await this.ports(cfg, signal).chat(requestFor(asked), OBJECTION_SCHEMA, ANSWER_TOKENS), asked);
+        // It waited for its turn, and the writer saw another place.
+        if (seen !== this.where()) throw new Changed(CHANGED);
+        this.showWork(signal, { text: 'The model reads the text of a note again…' });
+        const answer = answerOf(await this.ports(cfg, signal, true).chat(async () => {
+          const now = this.app.vault.getFileByPath(file.path) && await this.textOf(file);
+          const its = notesFor(this.store, file.path).find((x) => rootOf(x.id) === root);
+          const next = now === null || !its ? '' : this.askedOf(its, now);
+          if (typeof next === 'string' || JSON.stringify(next.asked) !== JSON.stringify(it.asked)) throw new Changed(WORDS_WAITED);
+          return { messages: requestFor(asked), schema: OBJECTION_SCHEMA, maxTokens: ANSWER_TOKENS };
+        }), asked);
         verdict = answer.verdict;
         // The words that were sent are kept with the answer. The note can be gone meanwhile: an undo brings both back.
         await this.update(putObjection(this.store, { ...answer, note: root, words, at: Date.now(), by: cfg.model, about: it.about }));
@@ -1234,14 +1643,9 @@ export default class WritingBetterPlugin extends Plugin {
     await this.update(removeObjection(this.store, id));
   }
 
-  /** At once, also while the model writes. Its late answer is not used. */
+  /** At once, also while the model writes, and all of it. A late answer is not used. */
   private stop(): void {
-    this.stopper?.abort();
-  }
-
-  private setRun(next: Partial<RunState>): void {
-    this.runState = { ...this.runState, ...next };
-    this.renderPanels();
+    for (const w of [...this.works]) w.stopper.abort();
   }
 
   /** Change the followed note's Coachings, judged against its text as it is now. */
@@ -1282,7 +1686,7 @@ export default class WritingBetterPlugin extends Plugin {
       return undoRemoval(this.store, path, text, Date.now());
     });
     if (!isDone) return;
-    if (back.how === 'replaced' && !this.runState.running) this.setRun({ text: 'The older notes are back. To use the newer ones, open the more menu.' });
+    if (back.how === 'replaced' && this.followed && !this.works.length) this.tell(this.followed, 'The older notes are back. To use the newer ones, open the more menu.');
     this.show(back);
   }
 
@@ -1290,7 +1694,7 @@ export default class WritingBetterPlugin extends Plugin {
     const newer = this.followed && lastUndone(this.store, this.followed.path);
     if (!newer) return;
     await this.change((path, text) => redoReplacement(this.store, path, text, Date.now()));
-    if (!this.runState.running) this.setRun({ text: 'The newer notes are back.' });
+    if (this.followed && !this.works.length) this.tell(this.followed, 'The newer notes are back.');
     this.show(newer);
   }
 
@@ -1334,7 +1738,11 @@ export default class WritingBetterPlugin extends Plugin {
     if (file && file !== this.followed) {
       this.followed = file;
       this.activeNote = null;
-      if (!this.runState.running) this.runState = { ...this.runState, text: '' };
+      if (!this.works.length) {
+        for (const t of this.troubles) t.isSeen = true;
+        this.runState = { ...this.runState, ...this.resultFor(file) };
+      }
+      this.runState = { ...this.runState, beside: this.beside() };
     }
     this.renderPanels();
   }
@@ -1370,6 +1778,7 @@ export default class WritingBetterPlugin extends Plugin {
 
   private renderPanels(): void {
     const cur = this.panels().length ? this.current() : null;
+    if (this.troubles.length) this.runState = { ...this.runState, beside: this.beside() };
     if (cur && cur.text !== null) this.elsewhere.want(cur.path, cur.text, cur.coachings.flatMap((c) => c.notes.map((n) => n.family)));
     for (const view of this.panels()) view.render();
     this.sentText?.look();

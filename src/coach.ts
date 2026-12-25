@@ -9,14 +9,14 @@ import type { Card, Family, Level } from './cards';
 import type { Finder } from './finder';
 import { gate } from './gate';
 import type { DraftNote } from './gate';
-import { Changed, Stopped } from './llm';
-import type { Message } from './llm';
+import { BadReply, Changed, Stopped, TextChanged } from './llm';
+import type { Chat, Message } from './llm';
 import { CHECK_TOKENS, cardsRequest, hitsIn, kindOfCard } from './own-cards';
 import type { CardPlace, OwnCard } from './own-cards';
 import { NOTE_SYSTEM, noteSchema, noteUser, readSchema, readSystem, readUser, retryUser } from './prompts';
 
 export interface CoachPorts {
-  chat(messages: Message[], schema: object, maxTokens: number): Promise<unknown>;
+  chat: Chat;
 }
 
 export interface CoachData {
@@ -88,34 +88,53 @@ const NOTE_TOKENS = 600;
 
 function asReading(v: unknown): Reading {
   const r = v as Partial<Reading> | null;
-  if (!r || typeof r.sayback !== 'string' || !Array.isArray(r.claims)) throw new Error('the reading came back in the wrong shape');
+  if (!r || typeof r.sayback !== 'string' || !Array.isArray(r.claims)) throw new BadReply('the reading came back in the wrong shape');
   return { sayback: r.sayback, job: typeof r.job === 'string' ? r.job : '', claims: r.claims };
 }
 
 function asDraft(v: unknown): DraftNote & { check: string } {
   const n = v as Partial<DraftNote> | null;
   if (!n || typeof n.quote !== 'string' || typeof n.move !== 'string' || typeof n.diagnosis !== 'string' || typeof n.source !== 'string') {
-    throw new Error('the note came back in the wrong shape');
+    throw new BadReply('the note came back in the wrong shape');
   }
   return { source: n.source, quote: n.quote, diagnosis: n.diagnosis, move: n.move, check: typeof n.check === 'string' ? n.check : '' };
+}
+
+/** The cards were stopped before they went. */
+class NoCards extends Error {}
+
+export interface CoachInput {
+  title: string;
+  before: string;
+  paragraph: string;
+  /** The same words where the paragraph stands, if they are there once. */
+  original?: (quote: string) => string | null;
+  /** What stands around the paragraph when a request goes, and if the request has it in it. Throws `TextChanged` if the paragraph is not what it was. */
+  now?: (isSent: boolean) => Promise<{ title: string; before: string }>;
+  /** The writer's own, read just before they go: the writer can stop them, or change them, while the coach reads. */
+  cards?: () => Promise<OwnCard[]>;
 }
 
 export async function coachParagraph(
   ports: CoachPorts,
   data: CoachData,
-  input: { title: string; before: string; paragraph: string; /** The same words where the paragraph stands, if they are there once. */ original?: (quote: string) => string | null; /** The writer's own, read just before they go: the writer can stop them, or change them, while the coach reads. */ cards?: () => Promise<OwnCard[]> },
+  input: CoachInput,
   control: RunControl = {},
 ): Promise<Coached> {
   const step = (stage: Stage) => {
     if (control.signal?.aborted) throw new Stopped();
     control.onStage?.(stage);
   };
+  const around = async (isSent = true) => await input.now?.(isSent) ?? input;
   step('reading');
-  const reading = asReading(await ports.chat(
-    [{ role: 'system', content: readSystem(data.families) }, { role: 'user', content: readUser(input.title, input.before, input.paragraph) }],
-    readSchema(data.families),
-    READ_TOKENS,
-  ));
+  const reading = asReading(await ports.chat(async () => {
+    const { title, before } = await around();
+    return {
+      messages: [{ role: 'system', content: readSystem(data.families) }, { role: 'user', content: readUser(title, before, input.paragraph) }],
+      schema: readSchema(data.families),
+      maxTokens: READ_TOKENS,
+    };
+  }));
   const out: Coached = { sayback: reading.sayback, job: reading.job, notes: [], dropped: [], asides: [], unshown: 0, fromCards: [], lostCards: 0, twiceCards: 0, checked: [], cardsTrouble: null };
   const left = reading.claims.filter((c) => c.severity !== 'primary');
 
@@ -128,7 +147,10 @@ export async function coachParagraph(
     let reason = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       step('writing note');
-      const raw = await ports.chat(messages, schema, NOTE_TOKENS);
+      const raw = await ports.chat(async () => {
+        await around(false);
+        return { messages, schema, maxTokens: NOTE_TOKENS };
+      });
       const draft = asDraft(raw);
       const passed = gate(draft, input.paragraph);
       const quote = !passed.ok || !input.original ? draft.quote : input.original(draft.quote);
@@ -145,20 +167,25 @@ export async function coachParagraph(
     out.dropped.push({ claim: claim.claim, reason });
     left.push(claim);
   }
-  const cards = await input.cards?.() ?? [];
+  let cards = await input.cards?.() ?? [];
   if (cards.length) {
     step('checking cards');
     try {
-      const { messages, schema } = cardsRequest(cards, input);
-      const { hits, lost, twice } = hitsIn(await ports.chat(messages, schema, CHECK_TOKENS), cards, input.paragraph, input.original);
+      const answer = await ports.chat(async () => {
+        const { title, before } = await around();
+        cards = await input.cards?.() ?? [];
+        if (!cards.length) throw new NoCards();
+        return { ...cardsRequest(cards, { title, before, paragraph: input.paragraph }), maxTokens: CHECK_TOKENS };
+      });
+      const { hits, lost, twice } = hitsIn(answer, cards, input.paragraph, input.original);
       out.fromCards = hits.map(({ card, quote, why, also }) => ({ source: 'own', quote, diagnosis: why, move: card.text || card.name, check: '', claim: why || card.name, family: kindOfCard(card), level: 'line', offered: [], ...(also.length ? { also } : {}) }));
       out.lostCards = lost;
       out.twiceCards = twice;
       out.checked = cards;
     } catch (e) {
       // What the coach has already said of this paragraph is worth keeping.
-      if (e instanceof Stopped || e instanceof Changed || control.signal?.aborted) throw e;
-      out.cardsTrouble = e instanceof Error ? e : new Error(String(e));
+      if (e instanceof Stopped || e instanceof Changed || e instanceof TextChanged || control.signal?.aborted) throw e;
+      if (!(e instanceof NoCards)) out.cardsTrouble = e instanceof Error ? e : new Error(String(e));
     }
   }
   return { ...out, ...asidesOf(left, input.paragraph, input.original) };

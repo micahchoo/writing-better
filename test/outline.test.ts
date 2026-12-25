@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { BadReply, Stopped } from '../src/llm';
-import type { Message } from '../src/llm';
 import { pieceOf } from '../src/piece';
 import { NoReading, NotWhole, changeIn, inventedIn, outlineOf, requestsFor, requestsOf } from '../src/outline';
-import type { Heard } from '../src/outline';
+import type { Heard, OutlinePorts } from '../src/outline';
 
 const THINGS = ['anchor', 'basket', 'candle', 'drawer', 'engine', 'feather', 'garden', 'hammer', 'island', 'jacket', 'kettle', 'ladder', 'mirror', 'needle', 'orchard', 'pillow', 'quarry', 'ribbon', 'saddle', 'tunnel'];
 const part = (i: number) => `The ${THINGS[i % 20]} number ${i + 100} stood by the door. ${'It was old and nobody had asked about it for a very long time, not even once. '.repeat(4)}`.trim();
@@ -17,7 +16,8 @@ interface Answer { parts: { label: string; says: string; person: string; tense: 
  */
 function server(says: (honest: Answer) => unknown = (h) => h, size = Infinity) {
   const log: string[] = [];
-  const chat = async (messages: Message[]): Promise<unknown> => {
+  const chat: OutlinePorts['chat'] = async (make) => {
+    const { messages } = await make();
     const whole = messages.map((m) => m.content).join('\n');
     const text = whole.length > size ? whole.slice(-size / 2) : whole;
     log.push(text);
@@ -53,7 +53,7 @@ test('what the person can read before is what goes: the same requests, but for t
   const s = server();
   const { chat } = s.ports;
   const went: string[] = [];
-  s.ports.chat = (m) => { went.push(m.map((x) => x.content).join('\n\n')); return chat(m); };
+  s.ports.chat = async (make) => { const request = await make(); went.push(request.messages.map((x) => x.content).join('\n\n')); return chat(() => request); };
   const doc = `# The house\n\n${DOC}\n\n> a quote\n\nIt %%never%% ended with a long goodbye.`;
   await read(s, doc);
   const plain = (text: string) => text.replace(/^\[\w\d\]/gm, '[]').replace(/request is \w+/, '');
@@ -73,9 +73,10 @@ describe('a server that cuts the text says nothing, and is found out', () => {
   test('a server that refuses a long request gets shorter ones', async () => {
     const s = server();
     const { chat } = s.ports;
-    s.ports.chat = async (m) => {
-      if (m.map((x) => x.content).join('').length > 5000) throw new BadReply('the request is too long for the server');
-      return chat(m);
+    s.ports.chat = async (make) => {
+      const request = await make();
+      if (request.messages.map((x) => x.content).join('').length > 5000) throw new BadReply('the request is too long for the server');
+      return chat(() => request);
     };
     expect((await read(s)).every((h) => h !== null)).toBe(true);
   });

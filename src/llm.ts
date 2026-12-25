@@ -31,6 +31,23 @@ export class Stopped extends Error {
 /** The person changed where the text goes, or to which model. No more of it goes to the old place. */
 export class Changed extends Error {}
 
+/** The text is not what it was when the request was planned. What it was does not go. */
+export class TextChanged extends Error {}
+
+/** What goes to the model. */
+export interface Request {
+  messages: Message[];
+  schema: object;
+  maxTokens: number;
+}
+
+/**
+ * Sends one request and gives the answer. The request can wait for its turn, for
+ * minutes, and the writer goes on editing. So it is made when it goes: `make`
+ * looks at the text as it is then, and throws `TextChanged` if it is another.
+ */
+export type Chat = (make: () => Request | Promise<Request>) => Promise<unknown>;
+
 /** A reply came, but not one to work with. A shorter request can do better. */
 export class BadReply extends Error {}
 
@@ -80,6 +97,9 @@ export async function chatJson(cfg: LlmConfig, messages: Message[], schema: obje
     throw new BadReply(`the reply is not JSON: ${content.slice(0, 80)}`);
   }
 }
+
+/** The server is there and says no to all of it: a wrong key, or no such model or address. To ask again changes nothing. */
+export const isRefusal = (message: string): boolean => /^HTTP 40[134]\b/.test(message);
 
 /** What the writer is told when a call fails: what went wrong and what to do. */
 export function explainError(message: string, cfg: Pick<LlmConfig, 'baseUrl' | 'model'>): string {

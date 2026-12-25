@@ -113,6 +113,8 @@ export interface Group {
   coaching: Coaching;
   /** Where its paragraph starts now; null when the paragraph is gone. */
   from: number | null;
+  /** The words of its paragraph now. */
+  now: string | null;
   /** Its paragraph does not read as it did when it was coached. */
   isChanged: boolean;
   /** `isOff`: the note was withdrawn. It keeps its place, for the writer is reading there. */
@@ -132,7 +134,7 @@ export function groupsFor(coachings: Coaching[], doc: string, isOff: (id: string
       .sort((a, b) => Number(a.state !== 'open') - Number(b.state !== 'open') || LEVEL_ORDER[a.note.level] - LEVEL_ORDER[b.note.level] || a.at - b.at)
       .map(({ note, state }) => ({ note, state }));
     const now = wholeParagraph(doc, coaching.paragraph);
-    return { coaching, from: now?.from ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes).map((n) => ({ ...n, ...(isOff(n.note.id) ? { isOff: true as const } : {}), ...(n.note.also ? { places: placesShown(n.note, doc) } : {}) })), asides: inOrder(asideNotes(coaching)) };
+    return { coaching, from: now?.from ?? null, now: now?.text ?? null, isChanged: now !== null && now.text !== coaching.paragraph, notes: inOrder(coaching.notes).map((n) => ({ ...n, ...(isOff(n.note.id) ? { isOff: true as const } : {}), ...(n.note.also ? { places: placesShown(n.note, doc) } : {}) })), asides: inOrder(asideNotes(coaching)) };
   });
   return groups.sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
 }
